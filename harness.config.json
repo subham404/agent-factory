@@ -1,0 +1,5 @@
+{
+  "max_agent_attempts": 3,
+  "shipped_requires": ["reviewer", "tester"],
+  "auto_approve_goal_updates": true
+}

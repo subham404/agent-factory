@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "harness": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "/ABSOLUTE/PATH/TO/copilot-harness/mcp_server.py"
+      ],
+      "env": {
+        "HARNESS_WORKSPACE": "/ABSOLUTE/PATH/TO/copilot-harness/workspace",
+        "HARNESS_DOCKER_IMAGE": "harness-runner:latest"
+      }
+    }
+  }
+}

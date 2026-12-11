@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "harness": {
+      "type": "stdio",
+      "command": "py",
+      "args": ["mcp_server.py"],
+      "env": {
+        "HARNESS_DOCKER_IMAGE": "harness-runner:latest"
+      }
+    }
+  }
+}

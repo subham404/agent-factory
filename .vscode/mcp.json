@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "harness": {
+      "type": "stdio",
+      "command": "py",
+      "args": [
+        "${workspaceFolder}/mcp_server.py"
+      ],
+      "env": {
+        "HARNESS_WORKSPACE": "${workspaceFolder}/workspace",
+        "HARNESS_DOCKER_IMAGE": "harness-runner:latest"
+      }
+    }
+  }
+}
