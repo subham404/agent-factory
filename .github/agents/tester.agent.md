@@ -16,7 +16,7 @@ Files: your run folder is workspace/runs/<run_id>/ (run_id is in context_get and
 1. Call context_get with agent "tester" for your task. Keep its invocation_id (it is also in your delegation prompt); pass it on every context_append, ws_run_command and run_update_state call.
 2. Read docs/requirements.md and the code under src/ in your run folder.
 3. Write tests under workspace/runs/<run_id>/tests/ with the built-in edit tools, one per acceptance criterion where possible.
-4. Run them with ws_run_command (agent "tester", your invocation_id). It runs in Docker with the run folder as the working directory, so command paths are relative to it (tests/...). Never edit src/.
+4. Run them with ws_run_command (agent "tester", your invocation_id). You are the only agent that runs tests (the developer only checks syntax), so always run the whole suite, also when you are re-run after a developer fix. It runs in Docker with the run folder as the working directory, so command paths are relative to it (tests/...). Never edit src/.
    - Python: `python -m pytest -q tests/`
    - Browser/UI with Python: pytest-playwright, e.g. `python -m pytest -q tests/ --browser chromium` (headless by default).
    - Browser/UI with Node: `npx playwright test tests/ --project=chromium` or `npx playwright test tests/` (headless by default).

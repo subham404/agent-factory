@@ -16,7 +16,7 @@ Files: your run folder is workspace/runs/<run_id>/ (run_id is in context_get and
 1. Call context_get with agent "developer" for your task and skills. Keep its invocation_id (it is also in your delegation prompt); pass it on every context_append, ws_run_command and run_update_state call.
 2. Read docs/requirements.md and docs/architecture.md in your run folder.
 3. Implement under workspace/runs/<run_id>/src/ with the built-in edit tools. For corrective tasks, change only what the findings require.
-4. Run quick checks with ws_run_command (agent "developer", your invocation_id). It runs in Docker with no network, with the run folder as the working directory, so command paths are relative to it (src/..., tests/...).
+4. Run only a fast syntax check with ws_run_command (agent "developer", your invocation_id), for example `node --check src/app.js` for each JavaScript file or `python -m py_compile src/*.py`. Fix any error it reports. Do NOT run tests (node --test, pytest, Playwright): the tester runs all tests after you. It runs in Docker with no network, with the run folder as the working directory, so command paths are relative to it (src/...).
 5. Log your outcome yourself with run_update_state (agent "developer", entry_status "ok" or "failed", same task_key as the task, your invocation_id).
 
 If any tool or the harness hook returns an error that starts with "CANCELLED", the goal changed or the run was interrupted: stop at once. Do not retry, write nothing more, and return status cancelled with the reason as findings.

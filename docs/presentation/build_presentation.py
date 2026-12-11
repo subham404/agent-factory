@@ -87,8 +87,8 @@ def draw_architecture(ax):
     box(ax, 0.33, 0.78, 0.34, 0.07, "orchestrator",
         "plans, delegates, owns the gate  |  writes nothing", C_ORCH, 10, 7.5)
     workers = [("ba", "docs/requirements.md"), ("architect", "docs/architecture.md"),
-               ("developer", "src/  + run cmds"), ("reviewer", "read-only verdict"),
-               ("tester", "tests/  + run cmds")]
+               ("developer", "src/  + syntax check"), ("reviewer", "read-only verdict"),
+               ("tester", "tests/  + runs all tests")]
     wx0, ww, gap = 0.06, 0.155, 0.025
     worker_centers = []
     for i, (name, writes) in enumerate(workers):
@@ -212,16 +212,17 @@ SLIDES = [
                   ("orchestrator", "Plans, delegates, decides the gate", "nothing"),
                   ("ba", "User stories and acceptance criteria", "docs/requirements.md"),
                   ("architect", "Components, data flow, key decisions", "docs/architecture.md"),
-                  ("developer", "Implements the design, fixes findings", "src/  (+ commands)"),
+                  ("developer", "Implements the design, fixes findings", "src/  (+ syntax check)"),
                   ("reviewer", "Read-only review, returns a verdict", "nothing"),
-                  ("tester", "Writes and runs tests", "tests/  (+ commands)")],
+                  ("tester", "Writes and runs all tests", "tests/  (+ commands)")],
         "note": "Every agent returns: status, findings, files_changed",
         "script": "The team has six roles. The orchestrator never writes code: it plans, delegates and makes the "
                   "final ship decision. The business analyst writes requirements with acceptance criteria. The "
                   "architect writes the design. The developer implements it in src. The reviewer is read-only and "
                   "returns a verdict. The tester writes and runs tests. Notice the third column: write access is "
                   "checked by the file guard hook on every write, so a reviewer cannot edit code, and "
-                  "only the developer and tester can run commands. Every agent answers in the same shape: status, "
+                  "only the developer and tester can run commands: the developer just a quick syntax check, the "
+                  "tester the whole test suite. Every agent answers in the same shape: status, "
                   "findings and files changed.",
     },
     {
