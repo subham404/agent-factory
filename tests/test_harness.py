@@ -334,3 +334,122 @@ def test_each_run_has_its_own_workspace():
     assert st.load(third)["from_run"] == first
     with pytest.raises(ws.WorkspaceError, match="already exists"):
         ws.init_run_workspace(third)
+
+
+# ------------------------------------------------------------- Copilot hook guard
+from runtime import guard  # noqa: E402
+
+
+def _call(tool, args, agent=None, cwd=None, pascal=False):
+    if pascal:
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
+    else:
+        payload = {"toolName": tool, "toolArgs": json.dumps(args)}
+    if agent:
+        payload["agent_type"] = agent
+    if cwd:
+        payload["cwd"] = str(cwd)
+    allowed, reason, record = guard.decide(payload)
+    return allowed, reason, record
+
+
+def _run_with_handoff(agent):
+    rid = st.create_run("g")["run_id"]
+    ws.init_run_workspace(rid)
+    ctx.init_context(rid, agent, "t")
+    return rid, ws.run_root(rid)
+
+
+def test_guard_ignores_calls_outside_a_harness_run(tmp_path):
+    rid = st.create_run("g")["run_id"]          # no open hand-off, no agent named
+    allowed, _, record = _call("create_file", {"filePath": str(tmp_path / "anything.py")})
+    assert allowed and record is None
+    allowed, _, _ = _call("run_in_terminal", {"command": "ls"})
+    assert allowed
+
+
+def test_guard_confines_reads_and_writes_to_the_run_folder(tmp_path):
+    rid, root = _run_with_handoff("developer")
+    assert _call("read_file", {"filePath": str(root / "docs" / "requirements.md")})[0]
+    assert _call("list_dir", {"path": str(root)})[0]
+    assert _call("create_file", {"filePath": str(root / "src" / "app.py"), "content": "x"})[0]
+    # outside the run: harness code, another run, '..' escapes, bare repo-relative paths
+    assert not _call("read_file", {"filePath": str(tmp_path / "runs" / rid / "state.json")})[0]
+    other = ws.run_root("other-run") / "src" / "a.py"
+    assert not _call("read_file", {"filePath": str(other)})[0]
+    assert not _call("read_file", {"filePath": str(root / ".." / "other-run" / "a.py")})[0]
+    allowed, reason, record = _call("read_file", {"filePath": "docs/requirements.md"}, cwd=tmp_path)
+    assert not allowed and "workspace/runs/" in reason and record["decision"] == "deny"
+    # write policy per agent
+    allowed, reason, _ = _call("create_file", {"filePath": str(root / "docs" / "requirements.md")})
+    assert not allowed and "may only write under" in reason
+    assert not _call("multi_replace_string_in_file", {"replacements": [
+        {"filePath": str(root / "src" / "a.py")}, {"filePath": str(root / "tests" / "t.py")}]})[0]
+    assert _call("create_directory", {"dirPath": str(root / "src" / "lib")})[0]
+    assert not _call("create_directory", {"dirPath": str(root / "docs")})[0]
+
+
+def test_guard_parses_apply_patch_and_claude_style_payloads():
+    rid, root = _run_with_handoff("tester")
+    ok_patch = f"*** Begin Patch\n*** Add File: {root / 'tests' / 't.py'}\n+x\n*** End Patch"
+    bad_patch = f"*** Begin Patch\n*** Update File: {root / 'src' / 'a.py'}\n@@\n-x\n+y\n*** End Patch"
+    assert _call("apply_patch", {"input": ok_patch})[0]
+    assert not _call("apply_patch", {"input": bad_patch})[0]
+    assert _call("Write", {"file_path": str(root / "tests" / "t.py")}, pascal=True)[0]
+    assert not _call("Edit", {"file_path": str(root / "src" / "a.py")}, pascal=True)[0]
+
+
+def test_guard_scopes_searches_and_refuses_terminal_and_unknown_tools(tmp_path):
+    rid, root = _run_with_handoff("reviewer")
+    prefix = f"workspace/runs/{rid}/"
+    assert _call("grep_search", {"query": "x", "includePattern": prefix + "src/**"}, cwd=tmp_path)[0]
+    assert not _call("grep_search", {"query": "x"}, cwd=tmp_path)[0]
+    assert not _call("grep_search", {"query": "x", "includePattern": "**/*.py"}, cwd=tmp_path)[0]
+    assert _call("file_search", {"query": prefix + "**/*.md"}, cwd=tmp_path)[0]
+    assert not _call("file_search", {"query": "**/state.json"}, cwd=tmp_path)[0]
+    assert not _call("Grep", {"path": str(root), "glob": "../**"}, pascal=True)[0]
+    allowed, reason, _ = _call("run_in_terminal", {"command": "cat /etc/passwd"})
+    assert not allowed and "ws_run_command" in reason
+    assert not _call("semantic_search", {"query": "secrets"})[0]
+    assert not _call("fetch_webpage", {"urls": ["http://x"]})[0]
+    assert _call("mcp_harness_context_get", {"agent": "reviewer"})[0]
+    assert _call("runSubagent", {})[0]
+    # reviewer is read-only
+    assert not _call("create_file", {"filePath": str(root / "src" / "a.py")})[0]
+
+
+def test_guard_refuses_writes_after_goal_change_but_keeps_reads():
+    rid, root = _run_with_handoff("developer")
+    st.update_goal(rid, "new goal", reason="changed")
+    allowed, reason, _ = _call("create_file", {"filePath": str(root / "src" / "a.py")})
+    assert not allowed and reason.startswith("CANCELLED")
+    assert _call("read_file", {"filePath": str(root / "src" / "a.py")})[0]
+    # the payload names the agent but its hand-off is gone
+    ho.cancel(rid, "stale", agent="developer")
+    allowed, reason, _ = _call("create_file", {"filePath": str(root / "src" / "a.py")},
+                               agent="developer")
+    assert not allowed and reason.startswith("CANCELLED")
+
+
+def test_guard_hook_script_end_to_end(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    rid, root = _run_with_handoff("developer")
+    script = Path(__file__).resolve().parent.parent / ".github" / "hooks" / "harness_guard.py"
+    env = dict(os.environ, HARNESS_RUNS_DIR=str(st.RUNS_DIR), HARNESS_WORKSPACE=str(ws.WORKSPACE),
+               HARNESS_CONFIG=str(st.CONFIG_PATH))
+
+    def run(payload):
+        return subprocess.run([sys.executable, str(script)], input=json.dumps(payload),
+                              capture_output=True, text=True, env=env, timeout=30)
+
+    ok = run({"tool_name": "create_file", "tool_input": {"filePath": str(root / "src" / "a.py")}})
+    assert ok.returncode == 0 and json.loads(ok.stdout) == {}
+    bad = run({"tool_name": "create_file", "tool_input": {"filePath": str(tmp_path / "x.py")}})
+    out = json.loads(bad.stdout)
+    assert bad.returncode == 2 and out["permissionDecision"] == "deny"
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    log = (st.run_dir(rid) / "guard_log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["decision"] for line in log] == ["allow", "deny"]

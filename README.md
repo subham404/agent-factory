@@ -23,7 +23,7 @@ IntelliJ Copilot Chat -> orchestrator agent -> ba / architect / developer / revi
 1. Open Settings > Tools > GitHub Copilot and find the MCP server configuration (Model Context Protocol, Configure).
 2. Paste the contents of `mcp.json.example`, replacing `/ABSOLUTE/PATH/TO/` with this folder's absolute path. If the plugin expects a different top-level key (for example `mcpServers`), rename `servers` to match.
 3. Restart the MCP server or the chat. In the Copilot Chat tools icon you should see the `harness` tools (`run_start`, `run_get_state`, ...).
-4. In the tools list, turn on `runSubagent`. Turn off Copilot's built-in terminal, edit and web tools so only `harness/*` remain.
+4. In the tools list, turn on `runSubagent`. The agent files list the built-in file tools each agent may use (`read/readFile`, `search/listDirectory`, `search/fileSearch`, `search/textSearch`, `edit/editFiles`, `edit/createFile`, `edit/createDirectory`); keep the built-in terminal and web tools off.
 
 ## Run a goal
 
@@ -47,14 +47,24 @@ The orchestrator ends every run with `shipped`, `blocked` or `shipped_with_waive
 
 Each agent may be delegated at most three times per run, across tasks and goal updates. `max_agent_attempts` can be set to a lower value in `harness.config.json`. Each successful `context_init` reserves an attempt before delegation. A hand-off the orchestrator cancels after a goal change or interrupt gets its attempt back; hand-offs that finish or fail, or that are cancelled for any other reason, keep theirs. The orchestrator must call it immediately before every `runSubagent` call and must not delegate if it fails.
 
+## File access guard (Copilot hook)
+
+Harness agents read, search and write files with Copilot's built-in file tools (read, list, file/text search, edit), only as listed in their agent file. A `preToolUse` hook (`.github/hooks/harness-guard.json` -> `runtime/guard.py`) checks every call: reads and searches must stay inside `workspace/runs/<run_id>/`, writes must also match the agent's path in `WRITE_POLICY` and need a live hand-off, the built-in terminal is refused (use `ws_run_command`), and unknown tools are refused. Decisions are logged to `runs/<run_id>/guard_log.jsonl`.
+
+- Hooks are documented for Copilot in VS Code and the Copilot CLI. Check that your IntelliJ Copilot plugin runs `.github/hooks/` hooks before relying on it there; if it does not, file access is unguarded.
+- Hooks are a preview feature in VS Code. The workspace folder must be trusted, and the `chat.useHooks` setting must not be `false`, or the hook does not run and file access is unguarded.
+- The guard knows the calling agent from the hook payload when Copilot sends it, otherwise from the run's single open hand-off. While a hand-off is open, every chat in this workspace is treated as that agent. If a worker crashed, cancel its hand-off: `python cli.py cancel-handoff --reason "..."`.
+- Built-in tool names in hook payloads can change between Copilot versions. Unknown tools are refused; check `runs/<run_id>/guard_log.jsonl` for the names Copilot sends and add them to the sets in `runtime/guard.py`.
+- The hook runs `py` on Windows and `python3` elsewhere (`.github/hooks/harness-guard.json`).
+
 ## Swap in your existing tools
 
-`runtime/workspace.py` holds stand-in file and Docker command tools. Replace those functions with your own (keep the names), or add new `@tool` functions in `mcp_server.py` and list them in the agent files' `tools`.
+`runtime/workspace.py` holds the per-run folders, the write policy and the Docker command tool. Replace those functions with your own (keep the names), or add new `@tool` functions in `mcp_server.py` and list them in the agent files' `tools`.
 
 ## Limits to know
 
 - `AGENTS.md.off` and `copilot-instructions.md.off` are advisory. The tools lists, disabling built-in tools, and Python checks in the MCP server provide safeguards (write paths, attempt limit, gate rules).
-- The `agent` argument on `ws_write_file`/`ws_run_command` is self-declared by the calling agent, so the write policy stops mistakes, not a deliberately misbehaving model.
+- The `agent` argument on `ws_run_command` is self-declared by the calling agent, and the hook guard identifies the agent from the payload or the open hand-off, so the write policy stops mistakes, not a deliberately misbehaving model.
 - Delegation and human approval are cooperative: `runSubagent` is controlled by Copilot, not the MCP server, and agent names and approver identities are self-declared. The harness cannot authenticate a caller or prevent a direct `runSubagent` call that skips `context_init`.
 - Copilot IDE frontmatter support (`agents:`, `harness/<tool>` names) varies by plugin version. If a tool name is rejected, open the tools picker and use the name it shows.
 - No persistent memory exists beyond a run's files.

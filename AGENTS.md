@@ -22,7 +22,7 @@ While a harness agent is active, use ONLY the tools, agents and skills defined i
   - `python-cli-basics`: conventions for small Python command-line apps.
   - `frontend-basics`: plain HTML, CSS and JavaScript front ends that work offline, with headless Chromium tests (Playwright, `node --test`).
 
-Do not use built-in terminal, file edit, search or web tools unless the active agent's definition lists them.
+Do not use built-in tools unless the active agent's definition lists them. Workers may use the built-in file read, search and edit tools listed in their agent file, only on paths under `workspace/runs/<run_id>/`. Never use the built-in terminal or web tools; commands go through `ws_run_command`.
 
 ## Roles
 
@@ -35,7 +35,7 @@ Do not use built-in terminal, file edit, search or web tools unless the active a
 | reviewer | Read-only review, returns a verdict | nothing |
 | tester | Writes and runs tests | `tests/` |
 
-Write access is enforced in Python (`runtime/workspace.py`), not just in prompts. Each run has its own workspace at `workspace/runs/<run_id>/`; all agent paths (`docs/...`, `src/...`, `tests/...`) are relative to it, and one run cannot read or write another's. A new run starts empty, or from a copy of an earlier run's files with `run_start(from_run=...)`.
+Each run has its own workspace at `workspace/runs/<run_id>/`; agent paths such as `docs/...`, `src/...` and `tests/...` live inside it (with built-in tools, write the full path, for example `workspace/runs/<run_id>/src/app.py`). Harness agents read, search and write files with Copilot's built-in file tools (read, list, file/text search, edit), only as listed in their agent file. A `preToolUse` hook (`.github/hooks/harness-guard.json` -> `runtime/guard.py`) checks every call: reads and searches must stay inside `workspace/runs/<run_id>/`, writes must also match the agent's path in `WRITE_POLICY` and need a live hand-off, the built-in terminal is refused (use `ws_run_command`), and unknown tools are refused. Decisions are logged to `runs/<run_id>/guard_log.jsonl`. The rules are Python (`runtime/workspace.py`, `runtime/guard.py`), not just prompts, and one run cannot read or write another's. A new run starts empty, or from a copy of an earlier run's files with `run_start(from_run=...)`.
 
 ## Run loop
 
@@ -64,7 +64,8 @@ Write access is enforced in Python (`runtime/workspace.py`), not just in prompts
 - Humans interrupt with `interrupt_request` (or `python cli.py interrupt`).
 - The orchestrator checks status from `run_get_state` before each delegation. If status is `interrupt_requested`, set status `paused` and end the turn. Workers do not poll for interrupts.
 - The orchestrator drives hand-offs (`runtime/handoff.py`): `context_init` opens one and returns an `invocation_id`, `run_get_state` shows each agent's open hand-off and whether it is stale, and `handoff_cancel` closes it. `context_init` refuses while the agent still has an open hand-off. `runtime/state.py` only stores state.
-- Workers pass the `invocation_id` on `ws_write_file`, `ws_run_command`, `context_append` and `run_update_state`. The server refuses those calls with `CANCELLED` when the hand-off was cancelled, the goal version changed, or the run is no longer running; the worker stops and returns status `cancelled`. Reads are not checked.
+- Workers pass the `invocation_id` on `ws_run_command`, `context_append` and `run_update_state`. The server refuses those calls with `CANCELLED` when the hand-off was cancelled, the goal version changed, or the run is no longer running. File writes with built-in tools are refused the same way by the hook guard, based on the agent's open hand-off. The worker stops and returns status `cancelled`. Reads are not checked.
+- A hand-off left open (for example after a crash) keeps the hook guard active for every chat in this workspace. Cancel it with `handoff_cancel` or `python cli.py cancel-handoff --reason "..."`.
 - A hand-off cancelled after a goal change or interrupt gets its attempt back; finished hand-offs and ones cancelled for other reasons keep theirs.
 - When the user asks for a new or changed goal in chat, the orchestrator calls `goal_update`. With `auto_approve_goal_updates` on (the default in `harness.config.json`) it applies at once: the old goal moves to `goal_history`, the run is `running` again, and the orchestrator cancels stale hand-offs, replans from ba and re-runs every agent for the new goal with a fresh `context_init`. For mode `amend` it passes the existing docs as artifacts so they are updated, not rewritten.
 - With that setting off, `goal_update` leaves the run in `awaiting_approval` until a human runs `python cli.py resume --approver NAME`. Agents never call `run_resume`.

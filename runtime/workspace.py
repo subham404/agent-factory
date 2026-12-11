@@ -1,5 +1,9 @@
-"""Sandboxed workspace tools. STAND-INS: swap these for your existing custom tools
-(keep the same names/signatures so the MCP server and agent files keep working).
+"""Sandboxed workspace: per-run folders, the per-agent write policy and Docker commands.
+
+Agents read and write files with Copilot's built-in tools; the preToolUse hook
+(.github/hooks/, runtime/guard.py) confines those to the run's folder using
+resolve/relative_to_run and check_write below. Commands still go through the
+ws_run_command MCP tool (run_command below).
 
 - Each run has its own workspace at <WORKSPACE>/runs/<run_id>/. Paths resolve under
   that folder; traversal, escaping symlinks and access to other runs are rejected.
@@ -92,13 +96,33 @@ def list_files(run_id: str, path: str = ".") -> list[str]:
     return out[:500]
 
 
-def write_file(run_id: str, path: str, content: str, agent: str) -> str:
+def check_write(agent: str, rel: str) -> str:
+    """Raise unless `agent` may write the workspace-relative path `rel` (WRITE_POLICY).
+    Returns the normalised posix path. Shared by write_file and the Copilot hook guard."""
     allowed = WRITE_POLICY.get(agent)
     if not allowed:
         raise WorkspaceError(f"agent '{agent}' may not write files")
-    norm = Path(path).as_posix()
+    norm = Path(rel).as_posix()
+    if norm.startswith("./"):
+        norm = norm[2:]
     if not any(norm == a or (a.endswith("/") and norm.startswith(a)) for a in allowed):
         raise WorkspaceError(f"agent '{agent}' may only write under {allowed}")
+    return norm
+
+
+def relative_to_run(run_id: str, target: Path) -> str:
+    """Workspace-relative posix path of an absolute `target`, or raise if it is outside
+    this run's folder (after resolving symlinks and '..')."""
+    base = run_root(run_id).resolve()
+    t = target.resolve()
+    if t != base and base not in t.parents:
+        raise WorkspaceError(f"path is outside this run's workspace ({base}): {target}")
+    rel = t.relative_to(base).as_posix()
+    return "." if rel in ("", ".") else rel
+
+
+def write_file(run_id: str, path: str, content: str, agent: str) -> str:
+    norm = check_write(agent, path)
     p = resolve(run_id, path)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{uuid.uuid4().hex[:6]}.tmp")

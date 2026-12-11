@@ -1,4 +1,5 @@
-"""Human-side CLI over the same runtime: start, status, log, interrupt, update-goal, resume.
+"""Human-side CLI over the same runtime: start, status, log, interrupt, update-goal, resume,
+cancel-handoff.
 
   python cli.py start "Build a CLI to-do app"
   python cli.py start "Add due dates" --from-run run-20261210-101500-ab12
@@ -6,6 +7,7 @@
   python cli.py interrupt --reason "scope changed"
   python cli.py update-goal "Build a to-do app with due dates" --reason "new requirement"
   python cli.py resume --approver subham
+  python cli.py cancel-handoff --reason "worker crashed"   # unblocks the file guard
 """
 from __future__ import annotations
 
@@ -13,6 +15,7 @@ import argparse
 import json
 import sys
 
+from runtime import handoff as ho
 from runtime import state as st
 from runtime import workspace as ws
 
@@ -43,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--by", default="user"); g.add_argument("--mode", default="replace")
     g.add_argument("--reason", default="")
     r = sub.add_parser("resume"); r.add_argument("--run"); r.add_argument("--approver", required=True)
+    h = sub.add_parser("cancel-handoff"); h.add_argument("--run"); h.add_argument("--agent")
+    h.add_argument("--reason", required=True)
     a = p.parse_args(argv)
 
     try:
@@ -67,6 +72,9 @@ def main(argv: list[str] | None = None) -> int:
                   else "new goal proposed; awaiting approval (run: cli.py resume --approver NAME)")
         elif a.cmd == "resume":
             st.resume(rid, a.approver); print("resumed")
+        elif a.cmd == "cancel-handoff":
+            done = ho.cancel(rid, a.reason, agent=a.agent)
+            print(json.dumps(done, indent=2) if done else "no open hand-offs")
     except (st.StateError, ws.WorkspaceError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

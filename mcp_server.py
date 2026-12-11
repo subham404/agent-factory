@@ -158,28 +158,8 @@ def run_resume(approver: str, run_id: str | None = None) -> dict:
 
 
 # ------------------------------------------------------------ workspace tools
-@tool
-def ws_read_file(path: str, run_id: str | None = None) -> dict:
-    """Read a file in the current run's workspace (workspace/runs/<run_id>/)."""
-    return {"path": path, "content": ws.read_file(st.resolve_run_id(run_id), path)}
-
-
-@tool
-def ws_list_files(path: str = ".", run_id: str | None = None) -> dict:
-    """List files in the current run's workspace (or a sub-path)."""
-    return {"files": ws.list_files(st.resolve_run_id(run_id), path)}
-
-
-@tool
-def ws_write_file(path: str, content: str, agent: str, invocation_id: str) -> dict:
-    """Write a file. Allowed paths depend on agent: ba=docs/requirements.md,
-    architect=docs/architecture.md, developer=src/, tester=tests/. Pass your
-    invocation_id; a CANCELLED error means stop and return status cancelled."""
-    rid = st.resolve_run_id(None)
-    ho.check(rid, invocation_id, agent)
-    return {"result": ws.write_file(rid, path, content, agent)}
-
-
+# Files are read and written with Copilot's built-in tools; the preToolUse hook in
+# .github/hooks/ (runtime/guard.py) confines them to the run's folder and WRITE_POLICY.
 @tool
 def ws_run_command(command: str, agent: str, invocation_id: str) -> dict:
     """Run a shell command inside a locked-down Docker container (developer/tester only).
