@@ -75,7 +75,7 @@ def draw_architecture(ax):
     # Layer bands (top to bottom)
     band(ax, 0.875, 0.115, "CLIENT")
     band(ax, 0.625, 0.240, "AGENTS\n.github/agents")
-    band(ax, 0.435, 0.180, "MCP SERVER\nmcp_server.py")
+    band(ax, 0.425, 0.195, "MCP SERVER\nmcp_server.py")
     band(ax, 0.255, 0.170, "RUNTIME\nruntime/")
     band(ax, 0.010, 0.235, "STORAGE\n& SANDBOX")
 
@@ -101,21 +101,31 @@ def draw_architecture(ax):
 
     arrow(ax, (0.5, 0.89), (0.5, 0.851), color=C_CLIENT[1])
 
-    # 3 MCP server tool groups
+    # 3 MCP server tool groups, each listing the agents that call its tools
     groups = [
-        ("Run & gate", "run_start\nrun_get_state\nrun_update_state\nrun_resume (human only)"),
+        ("Run & gate", "run_start\nrun_get_state\nrun_update_state\nrun_resume (human only)",
+         "orchestrator\nrun_update_state: also every worker"),
         ("Hand-off & interrupt", "context_init  |  handoff_cancel\ninterrupt_request\ngoal_update\n"
-                                 "stale invocation_id -> CANCELLED"),
-        ("Context", "context_get\ncontext_append"),
-        ("Workspace & files", "ws_run_command  (Docker)\nfiles: Copilot built-in\nread | search | edit tools,\n"
-                              "checked by a PreToolUse hook"),
+                                 "stale invocation_id -> CANCELLED",
+         "orchestrator\ninterrupt_request: human"),
+        ("Context", "context_get\ncontext_append",
+         "context_get: all agents\ncontext_append: ba, architect,\ndeveloper, reviewer, tester"),
+        ("Workspace & files", "ws_run_command  (Docker)\nCopilot built-in read | search | edit,\n"
+                              "checked by a PreToolUse hook",
+         "ws_run_command: developer, tester\nread / search: all agents\n"
+         "edit: ba, architect, developer, tester"),
     ]
     gx0, gw, ggap = 0.06, 0.205, 0.02
-    for i, (t, b) in enumerate(groups):
-        box(ax, gx0 + i * (gw + ggap), 0.45, gw, 0.13, t, b, C_MCP, 9, 7.2)
-    for cx in worker_centers:
-        arrow(ax, (cx, 0.645), (cx, 0.582), color=C_MCP[1])
-    ax.text(worker_centers[2] + 0.012, 0.613, "tool calls", fontsize=7, color=C_MCP[1], ha="left", va="center")
+    gy, gh = 0.433, 0.18
+    for i, (t, b, callers) in enumerate(groups):
+        x = gx0 + i * (gw + ggap)
+        box(ax, x, gy, gw, gh, t, b, C_MCP, 9, 7.2)
+        ax.plot([x + 0.012, x + gw - 0.012], [gy + 0.066, gy + 0.066], color=C_MCP[1], lw=0.6,
+                alpha=0.35, zorder=3)
+        ax.text(x + gw / 2, gy + 0.061, "called by", ha="center", va="top", fontsize=6.3,
+                color=C_AGENT[1], fontweight="bold", zorder=3)
+        ax.text(x + gw / 2, gy + 0.048, callers, ha="center", va="top", fontsize=6.5,
+                color=C_AGENT[1], zorder=3, linespacing=1.3)
 
     # 4 Runtime
     rt = [("state.py", "run state, attempts,\ngate rules, atomic writes"),
@@ -129,7 +139,7 @@ def draw_architecture(ax):
         x = rx0 + i * (rw + rgap)
         box(ax, x, 0.27, rw, 0.115, t, b, C_RT, 9.5, 6.8)
         rcent.append(x + rw / 2)
-        arrow(ax, (x + rw / 2, 0.45), (x + rw / 2, 0.386), color=C_RT[1])
+        arrow(ax, (x + rw / 2, 0.433), (x + rw / 2, 0.386), color=C_RT[1])
 
     # 5 Storage, config & sandbox
     box(ax, 0.06, 0.03, 0.43, 0.15, "runs/<run_id>/",
