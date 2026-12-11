@@ -74,15 +74,13 @@ def draw_architecture(ax):
 
     # Layer bands (top to bottom)
     band(ax, 0.875, 0.115, "CLIENT")
-    band(ax, 0.625, 0.240, "AGENTS\n.github | .claude")
+    band(ax, 0.625, 0.240, "AGENTS\n.github/agents")
     band(ax, 0.435, 0.180, "MCP SERVER\nmcp_server.py")
     band(ax, 0.255, 0.170, "RUNTIME\nruntime/")
     band(ax, 0.010, 0.235, "STORAGE\n& SANDBOX")
 
     # 1 Clients
-    box(ax, 0.22, 0.89, 0.25, 0.065, "GitHub Copilot Chat", "IntelliJ / VS Code, agent mode, runSubagent",
-        C_CLIENT, 9, 7)
-    box(ax, 0.53, 0.89, 0.25, 0.065, "Claude Code", "claude --agent orchestrator, Agent tool",
+    box(ax, 0.36, 0.89, 0.28, 0.065, "GitHub Copilot Chat", "IntelliJ / VS Code, agent mode, runSubagent",
         C_CLIENT, 9, 7)
 
     # 2 Agents
@@ -101,8 +99,7 @@ def draw_architecture(ax):
     ax.text(0.2, 0.775, "delegate (foreground)\nwith an invocation_id", fontsize=7, color=C_ORCH[1],
             ha="center", va="center", zorder=4)
 
-    arrow(ax, (0.345, 0.89), (0.44, 0.851), color=C_CLIENT[1])
-    arrow(ax, (0.655, 0.89), (0.56, 0.851), color=C_CLIENT[1])
+    arrow(ax, (0.5, 0.89), (0.5, 0.851), color=C_CLIENT[1])
 
     # 3 MCP server tool groups
     groups = [
