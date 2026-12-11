@@ -80,12 +80,10 @@ def draw_architecture(ax):
     band(ax, 0.010, 0.235, "STORAGE\n& SANDBOX")
 
     # 1 Clients
-    box(ax, 0.17, 0.89, 0.25, 0.065, "GitHub Copilot Chat", "IntelliJ / VS Code, agent mode, runSubagent",
+    box(ax, 0.22, 0.89, 0.25, 0.065, "GitHub Copilot Chat", "IntelliJ / VS Code, agent mode, runSubagent",
         C_CLIENT, 9, 7)
-    box(ax, 0.45, 0.89, 0.22, 0.065, "Claude Code", "claude --agent orchestrator, Agent tool",
+    box(ax, 0.53, 0.89, 0.25, 0.065, "Claude Code", "claude --agent orchestrator, Agent tool",
         C_CLIENT, 9, 7)
-    box(ax, 0.72, 0.89, 0.24, 0.065, "Human operator: cli.py",
-        "start | status | log | interrupt | update-goal | resume", C_CLIENT, 9, 7)
 
     # 2 Agents
     box(ax, 0.33, 0.78, 0.34, 0.07, "orchestrator",
@@ -103,11 +101,8 @@ def draw_architecture(ax):
     ax.text(0.2, 0.775, "delegate (foreground)\nwith an invocation_id", fontsize=7, color=C_ORCH[1],
             ha="center", va="center", zorder=4)
 
-    arrow(ax, (0.295, 0.89), (0.42, 0.851), color=C_CLIENT[1])
-    arrow(ax, (0.56, 0.89), (0.5, 0.851), color=C_CLIENT[1])
-    arrow(ax, (0.955, 0.89), (0.955, 0.582), color=C_CLIENT[1], ls="--")
-    ax.text(0.968, 0.74, "interrupt / goal update", rotation=90, fontsize=7, color=C_CLIENT[1],
-            ha="center", va="center")
+    arrow(ax, (0.345, 0.89), (0.44, 0.851), color=C_CLIENT[1])
+    arrow(ax, (0.655, 0.89), (0.56, 0.851), color=C_CLIENT[1])
 
     # 3 MCP server tool groups
     groups = [
@@ -115,7 +110,8 @@ def draw_architecture(ax):
         ("Hand-off & interrupt", "context_init  |  handoff_cancel\ninterrupt_request\ngoal_update\n"
                                  "stale invocation_id -> CANCELLED"),
         ("Context", "context_get\ncontext_append"),
-        ("Workspace", "ws_read_file  |  ws_list_files\nws_write_file\nws_run_command"),
+        ("Workspace & files", "ws_run_command  (Docker)\nfiles: Copilot built-in\nread | search | edit tools,\n"
+                              "checked by a PreToolUse hook"),
     ]
     gx0, gw, ggap = 0.06, 0.205, 0.02
     for i, (t, b) in enumerate(groups):
@@ -128,12 +124,13 @@ def draw_architecture(ax):
     rt = [("state.py", "run state, attempts,\ngate rules, atomic writes"),
           ("handoff.py", "open / check / cancel\nhand-offs, stale detection"),
           ("context.py", "per-agent context,\nskills, 12k-token trim"),
+          ("guard.py", "hook policy: run folder\nonly, WRITE_POLICY,\nlive hand-off, no terminal"),
           ("workspace.py", "WRITE_POLICY paths,\nDocker command runner")]
-    rx0, rw, rgap = 0.06, 0.205, 0.02
+    rx0, rw, rgap = 0.06, 0.163, 0.0175
     rcent = []
     for i, (t, b) in enumerate(rt):
         x = rx0 + i * (rw + rgap)
-        box(ax, x, 0.27, rw, 0.115, t, b, C_RT, 9.5, 7.2)
+        box(ax, x, 0.27, rw, 0.115, t, b, C_RT, 9.5, 6.8)
         rcent.append(x + rw / 2)
         arrow(ax, (x + rw / 2, 0.45), (x + rw / 2, 0.386), color=C_RT[1])
 
@@ -151,8 +148,8 @@ def draw_architecture(ax):
     arrow(ax, (rcent[0], 0.27), (rcent[0], 0.181), color=C_STORE[1])
     arrow(ax, (rcent[1], 0.27), (rcent[1] + 0.06, 0.181), color=C_STORE[1])
     arrow(ax, (rcent[2], 0.27), (0.45, 0.181), color=C_STORE[1])
-    arrow(ax, (rcent[3] - 0.03, 0.27), (0.64, 0.181), "files", color=C_STORE[1], loff=(-0.02, 0))
-    arrow(ax, (rcent[3] + 0.03, 0.27), (0.86, 0.181), "commands", color=C_SAND[1], loff=(0.025, 0))
+    arrow(ax, (rcent[3], 0.27), (0.62, 0.181), "files", color=C_STORE[1], loff=(-0.02, 0))
+    arrow(ax, (rcent[4], 0.27), (0.86, 0.181), "commands", color=C_SAND[1], loff=(0.03, 0))
     arrow(ax, (0.721, 0.1), (0.749, 0.1), style="<|-|>", color=C_SAND[1])
     ax.text(0.735, 0.075, "mount", fontsize=6.5, color=C_SAND[1], ha="center")
 
@@ -201,11 +198,13 @@ SLIDES = [
         "title": "Architecture",
         "diagram": True,
         "script": "Here is the architecture in five layers. At the top is the client, Copilot Chat in the IDE or "
-                  "Claude Code, plus a small command-line tool for the human operator. Layer two is the agents: the "
+                  "Claude Code. Layer two is the agents: the "
                   "orchestrator plans and delegates to five specialist workers, each with a fixed write area. Layer "
-                  "three is the MCP server called harness; it is the only door to the outside world and exposes "
-                  "four groups of tools: run and gate, hand-off and interrupt, context, and workspace. Layer four is "
-                  "the Python runtime that enforces the rules: state, hand-offs, context and workspace. At the "
+                  "three is the MCP server called harness, with four groups of tools: run and gate, hand-off and "
+                  "interrupt, context, and the sandboxed command runner. Agents read and write files with Copilot's "
+                  "own built-in tools, but every such call first passes a hook declared on the harness agents. "
+                  "Layer four is the Python runtime that enforces the rules: state, hand-offs, context, the file "
+                  "guard behind that hook, and the workspace. At the "
                   "bottom is storage: the run's state and log, a per-run workspace with the docs, source and tests, "
                   "and a locked-down Docker sandbox where every command runs. The key point: rules are enforced in "
                   "Python, not just requested in prompts.",
@@ -224,7 +223,7 @@ SLIDES = [
                   "final ship decision. The business analyst writes requirements with acceptance criteria. The "
                   "architect writes the design. The developer implements it in src. The reviewer is read-only and "
                   "returns a verdict. The tester writes and runs tests. Notice the third column: write access is "
-                  "checked by the workspace module on every write, so a reviewer physically cannot edit code, and "
+                  "checked by the file guard hook on every write, so a reviewer cannot edit code, and "
                   "only the developer and tester can run commands. Every agent answers in the same shape: status, "
                   "findings and files changed.",
     },
@@ -247,20 +246,18 @@ SLIDES = [
     {
         "title": "Hand-offs, interrupts and goal changes",
         "bullets": ["context_init opens a hand-off and returns an invocation_id",
-                    "Workers pass it on every write, command, context append and log",
+                    "Workers pass it on every command, context append and log; the file guard checks writes against it",
                     "Stale hand-off (cancelled, goal changed, run not running) -> CANCELLED -> worker stops",
-                    "Interrupt: stop button / Esc, or  python cli.py interrupt --reason ...",
+                    "Interrupt: stop button / Esc, or the interrupt_request tool",
                     "goal_update: old goal to goal_history, cancel stale hand-offs, replan from ba",
-                    "Mode amend keeps the existing docs and updates them; cancelled attempts are refunded",
-                    "Optional human approval: python cli.py resume --approver NAME"],
+                    "Mode amend keeps the existing docs and updates them; cancelled attempts are refunded"],
         "script": "Real work changes direction, so the harness is built for it. Every delegation has an invocation "
-                  "id. Workers must send it with every write and command. If the hand-off has been cancelled, the "
-                  "goal version has moved on, or the run is paused, the server refuses with CANCELLED and the "
-                  "worker stops cleanly. To interrupt, you press stop or use the CLI. To change the goal you simply "
+                  "id. Workers send it with every command and log, and the file guard checks every file write against "
+                  "the agent's open hand-off. If the hand-off has been cancelled, the goal version has moved on, or "
+                  "the run is paused, the harness refuses with CANCELLED and the "
+                  "worker stops cleanly. To interrupt, you press stop. To change the goal you simply "
                   "tell the orchestrator; it calls goal_update, keeps the old goal in history, cancels the stale "
-                  "work and replans from the business analyst. Attempts lost to a cancellation are given back. If "
-                  "you want a human in the loop, turn off auto-approval and resume from the CLI with a named "
-                  "approver.",
+                  "work and replans from the business analyst. Attempts lost to a cancellation are given back.",
     },
     {
         "title": "Run gates: nothing ships on vibes",
@@ -279,15 +276,16 @@ SLIDES = [
     },
     {
         "title": "Safety and isolation",
-        "bullets": ["Write policy enforced in Python per agent (runtime/workspace.py)",
-                    "One workspace per run: a run cannot read or write another run's files",
+        "bullets": ["Built-in file tools checked by a PreToolUse hook on each harness agent (runtime/guard.py)",
+                    "Reads only in the run's folder; writes only in the agent's WRITE_POLICY path, live hand-off",
                     "Commands only in Docker: no network, read-only root, all capabilities dropped",
-                    "Non-root uid 65534, no-new-privileges, pids / memory / CPU limits, timeout",
-                    "No host fallback: without Docker, commands are refused",
+                    "Built-in terminal refused; non-root uid 65534, resource limits, no host fallback",
                     "Per-agent context with a token budget; old entries trimmed, never summarized",
                     "Atomic state writes and a readable run_log.md for audit"],
-        "script": "On safety. Writes are checked against a per-agent policy in Python. Each run has its own "
-                  "workspace, and paths cannot escape it. Commands never run on the host: they run in a Docker "
+        "script": "On safety. Agents use Copilot's built-in file tools, but each harness agent declares a hook "
+                  "that runs before every tool call. The hook's Python policy keeps reads inside the run's own "
+                  "folder and allows writes only to the agent's own path while its hand-off is live; default chat "
+                  "is not affected. The built-in terminal is refused. Commands never run on the host: they run in a Docker "
                   "container with no network, a read-only file system, all Linux capabilities dropped, a "
                   "non-root user and resource limits. If Docker is missing, the command is refused rather than "
                   "falling back to the host. Each agent sees only its own prompt, skills, task and chosen files, "
@@ -304,16 +302,15 @@ SLIDES = [
                  "claude --agent orchestrator",
                  "> Build a CLI to-do app with add, list and done commands.",
                  "",
-                 "# watch and steer",
-                 "python cli.py log",
-                 "python cli.py interrupt --reason \"scope changed\"",
+                 "# watch and steer: follow runs/<run_id>/run_log.md,",
+                 "# press stop, then tell the orchestrator what changed",
                  "> Also add a 'remove' command.",
                  "",
                  "# results:  workspace/runs/<run_id>/{docs,src,tests}"],
         "script": "Let me show it working. Setup is two commands: install the Python dependencies and build the "
                   "sandbox image. I start the orchestrator and give it a goal: build a command-line to-do app. "
-                  "Watch the log: the analyst writes requirements, the architect the design, the developer the "
-                  "code, then review and tests. Now I change my mind and ask for a remove command. The running "
+                  "Watch the run log: the analyst writes requirements, the architect the design, the developer the "
+                  "code, then review and tests. Now I press stop, change my mind and ask for a remove command. The running "
                   "agent is refused at its next write, the orchestrator records the new goal and replans. At the "
                   "end you'll see the gate decision, and all the files in the run's workspace folder.",
     },
@@ -322,12 +319,14 @@ SLIDES = [
         "bullets": ["Agent names and approver identities are self-declared, not authenticated",
                     "Delegation is cooperative: the client could skip context_init",
                     "Prompt files are advisory; the real safeguards are tool lists and Python checks",
-                    "Copilot plugin support for agent frontmatter varies by version",
+                    "Copilot support for agent frontmatter (tools, hooks) varies by version",
+                    "The file guard hook is a preview feature: it needs hooks enabled and a trusted folder",
                     "No memory beyond a run's own files"],
         "script": "I want to be clear about the limits. The harness stops mistakes, not a deliberately hostile "
                   "model: an agent declares its own name, and approvers are named, not authenticated. Delegation "
                   "itself is controlled by Copilot, so the server cannot force every call through context_init. "
-                  "Support for agent settings varies between Copilot plugin versions. And there is no long-term "
+                  "Support for agent settings varies between Copilot plugin versions, and the file guard relies on "
+                  "Copilot hooks, a preview feature that must be enabled for the folder. And there is no long-term "
                   "memory beyond the files of a run.",
     },
     {
