@@ -340,7 +340,7 @@ def test_each_run_has_its_own_workspace():
 from runtime import guard  # noqa: E402
 
 
-def _call(tool, args, agent=None, cwd=None, pascal=False):
+def _call(tool, args, agent=None, cwd=None, pascal=False, hook="orchestrator"):
     if pascal:
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args}
     else:
@@ -349,8 +349,7 @@ def _call(tool, args, agent=None, cwd=None, pascal=False):
         payload["agent_type"] = agent
     if cwd:
         payload["cwd"] = str(cwd)
-    allowed, reason, record = guard.decide(payload)
-    return allowed, reason, record
+    return guard.decide(payload, hook)
 
 
 def _run_with_handoff(agent):
@@ -360,12 +359,29 @@ def _run_with_handoff(agent):
     return rid, ws.run_root(rid)
 
 
-def test_guard_ignores_calls_outside_a_harness_run(tmp_path):
-    rid = st.create_run("g")["run_id"]          # no open hand-off, no agent named
-    allowed, _, record = _call("create_file", {"filePath": str(tmp_path / "anything.py")})
-    assert allowed and record is None
-    allowed, _, _ = _call("run_in_terminal", {"command": "ls"})
-    assert allowed
+def test_guard_uses_the_hook_agent_and_infers_workers_under_the_orchestrator():
+    rid = st.create_run("g")["run_id"]
+    ws.init_run_workspace(rid)
+    root = ws.run_root(rid)
+    src = str(root / "src" / "a.py")
+    # misconfigured hook: no or unknown --agent
+    assert not guard.decide({"tool_name": "read_file", "tool_input": {"filePath": src}}, "")[0]
+    assert not _call("read_file", {"filePath": src}, hook="default")[0]
+    # the orchestrator itself: reads in the run only, no writes
+    assert _call("read_file", {"filePath": src})[0]
+    allowed, reason, _ = _call("create_file", {"filePath": src})
+    assert not allowed and "may not write" in reason
+    # a worker's own hook: its write policy and hand-off apply
+    allowed, reason, _ = _call("create_file", {"filePath": src}, hook="developer")
+    assert not allowed and reason.startswith("CANCELLED")       # no hand-off yet
+    ctx.init_context(rid, "developer", "t")
+    assert _call("create_file", {"filePath": src}, hook="developer")[0]
+    assert not _call("create_file", {"filePath": src}, hook="tester")[0]
+    # the orchestrator's hook firing for its subagent: the open hand-off names the worker
+    allowed, _, record = _call("create_file", {"filePath": src})
+    assert allowed and record["agent"] == "developer" and record["hook_agent"] == "orchestrator"
+    # the payload naming the agent wins
+    assert not _call("create_file", {"filePath": src}, agent="reviewer")[0]
 
 
 def test_guard_confines_reads_and_writes_to_the_run_folder(tmp_path):
@@ -442,7 +458,8 @@ def test_guard_hook_script_end_to_end(tmp_path):
                HARNESS_CONFIG=str(st.CONFIG_PATH))
 
     def run(payload):
-        return subprocess.run([sys.executable, str(script)], input=json.dumps(payload),
+        return subprocess.run([sys.executable, str(script), "--agent", "developer"],
+                              input=json.dumps(payload),
                               capture_output=True, text=True, env=env, timeout=30)
 
     ok = run({"tool_name": "create_file", "tool_input": {"filePath": str(root / "src" / "a.py")}})

@@ -49,13 +49,14 @@ Each agent may be delegated at most three times per run, across tasks and goal u
 
 ## File access guard (Copilot hook)
 
-Harness agents read, search and write files with Copilot's built-in file tools (read, list, file/text search, edit), only as listed in their agent file. A `preToolUse` hook (`.github/hooks/harness-guard.json` -> `runtime/guard.py`) checks every call: reads and searches must stay inside `workspace/runs/<run_id>/`, writes must also match the agent's path in `WRITE_POLICY` and need a live hand-off, the built-in terminal is refused (use `ws_run_command`), and unknown tools are refused. Decisions are logged to `runs/<run_id>/guard_log.jsonl`.
+Harness agents read, search and write files with Copilot's built-in file tools (read, list, file/text search, edit), only as listed in their agent file. A `PreToolUse` hook declared in each harness agent's frontmatter (`.github/agents/*.agent.md` -> `.github/hooks/harness_guard.py --agent NAME` -> `runtime/guard.py`) checks every call of those agents only; default chat and other agents are not affected: reads and searches must stay inside `workspace/runs/<run_id>/`, writes must also match the agent's path in `WRITE_POLICY` and need a live hand-off, the built-in terminal is refused (use `ws_run_command`), and unknown tools are refused. Decisions are logged to `runs/<run_id>/guard_log.jsonl`.
 
 - Hooks are documented for Copilot in VS Code and the Copilot CLI. Check that your IntelliJ Copilot plugin runs `.github/hooks/` hooks before relying on it there; if it does not, file access is unguarded.
 - Hooks are a preview feature in VS Code. The workspace folder must be trusted, and the `chat.useHooks` setting must not be `false`, or the hook does not run and file access is unguarded.
-- The guard knows the calling agent from the hook payload when Copilot sends it, otherwise from the run's single open hand-off. While a hand-off is open, every chat in this workspace is treated as that agent. If a worker crashed, cancel its hand-off: `python cli.py cancel-handoff --reason "..."`.
+- Agent-scoped hooks must also fire when an agent runs as a subagent through `runSubagent`. After a first run, check that `runs/<run_id>/guard_log.jsonl` has entries for the workers; if it is empty, the hooks are not running in your Copilot version.
+- The guard takes the calling agent from the hook payload when Copilot names a harness agent there, otherwise from the hook's `--agent`. When the orchestrator's hook fires while one worker hand-off is open, the call is treated as that worker's. If a worker crashed, cancel its hand-off: `python cli.py cancel-handoff --reason "..."`.
 - Built-in tool names in hook payloads can change between Copilot versions. Unknown tools are refused; check `runs/<run_id>/guard_log.jsonl` for the names Copilot sends and add them to the sets in `runtime/guard.py`.
-- The hook runs `py` on Windows and `python3` elsewhere (`.github/hooks/harness-guard.json`).
+- The hook runs `py` on Windows (`windows:`) and `python3` elsewhere (`command:`), as set in each agent's frontmatter.
 
 ## Swap in your existing tools
 

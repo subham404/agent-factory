@@ -12,10 +12,15 @@ ws_read_file / ws_list_files / ws_write_file MCP tools enforced:
 - the built-in terminal is refused; commands go through ws_run_command (Docker);
 - any other tool that is not known to be harmless is refused (fail closed).
 
-Who is calling: the hook payload names a harness agent (agent_type, agentName, ...), or
-else the current run has exactly one open hand-off and that agent is the caller (the
-orchestrator delegates one worker at a time). With neither, the call is not part of a
-harness run and is allowed unchanged, so default chat keeps working on this repo.
+Scope: the hook is declared only in the frontmatter of the six agents in
+.github/agents/ (agent-scoped hooks), each passing its own name with --agent. Default
+chat and any other agent never run it, so they keep full access to the repo.
+
+Which agent is calling: the agent named in the hook payload (agent_type, agentName, ...)
+if it is a harness agent, else the --agent of the hook that fired. A hook fired from the
+orchestrator's scope while exactly one worker hand-off is open is the worker's call: the
+orchestrator is blocked while its subagent runs, and its own hook may fire for the
+subagent's tool calls.
 """
 from __future__ import annotations
 
@@ -95,9 +100,9 @@ def _open_handoffs(state: dict) -> list[dict]:
     return [i for i in state.get("agent_invocations", []) if i.get("status") == "open"]
 
 
-def identify(payload_agent: str | None) -> tuple[str | None, str | None, dict | None]:
-    """(agent, run_id, state) for a harness call; agent None means not a harness call.
-    Agent "?" means a harness call whose agent is ambiguous (several open hand-offs)."""
+def identify(hook_agent: str, payload_agent: str | None) -> tuple[str, str | None, dict | None]:
+    """(agent, run_id, state). Agent "?" means several worker hand-offs are open while
+    the orchestrator's hook fired, so the writing agent is unknown."""
     rid = st.current_run_id()
     state = None
     if rid:
@@ -107,13 +112,13 @@ def identify(payload_agent: str | None) -> tuple[str | None, str | None, dict | 
             state = None
     if payload_agent:
         return payload_agent, rid, state
-    if state is None:
-        return None, rid, None
-    open_invs = _open_handoffs(state)
-    if not open_invs:
-        return None, rid, state
-    agents = {i["agent"] for i in open_invs}
-    return (agents.pop() if len(agents) == 1 else "?"), rid, state
+    if hook_agent == "orchestrator" and state is not None:
+        agents = {i["agent"] for i in _open_handoffs(state)}
+        if len(agents) == 1:
+            return agents.pop(), rid, state
+        if len(agents) > 1:
+            return "?", rid, state
+    return hook_agent, rid, state
 
 
 # -------------------------------------------------------------------- paths
@@ -264,12 +269,17 @@ def check(agent: str, rid: str | None, state: dict | None, tool: str, args: dict
                  "allows file read, list, search and edit tools it can check)")
 
 
-def decide(payload: dict) -> tuple[bool, str, dict | None]:
-    """(allowed, reason, log record or None when the call is not a harness call)."""
+def decide(payload: dict, hook_agent: str) -> tuple[bool, str, dict]:
+    """(allowed, reason, log record) for a tool call of the harness agent whose
+    agent-scoped hook fired (`hook_agent`, from --agent)."""
     tool, args, cwd, payload_agent = parse_payload(payload)
-    agent, rid, state = identify(payload_agent)
-    if agent is None:
-        return True, "", None
+    hook_agent = (hook_agent or "").strip().lower()
+    if hook_agent not in HARNESS_AGENTS:
+        return False, (f"hook misconfigured: --agent must be one of {sorted(HARNESS_AGENTS)}, "
+                       f"got {hook_agent!r}"), {"ts": st.now(), "agent": hook_agent, "tool": tool,
+                                                "decision": "deny", "reason": "bad --agent",
+                                                "args_keys": sorted(args)}
+    agent, rid, state = identify(hook_agent, payload_agent)
     try:
         if agent == "?":
             # several open hand-offs: allow only reads inside the run, refuse writes
@@ -282,7 +292,7 @@ def decide(payload: dict) -> tuple[bool, str, dict | None]:
         allowed, reason = True, ""
     except Denied as exc:
         allowed, reason = False, str(exc)
-    record = {"ts": st.now(), "agent": agent, "tool": tool,
+    record = {"ts": st.now(), "agent": agent, "hook_agent": hook_agent, "tool": tool,
               "decision": "allow" if allowed else "deny", "reason": reason,
               "args_keys": sorted(args)}
     return allowed, reason, record

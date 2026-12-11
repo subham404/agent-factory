@@ -1,5 +1,9 @@
 """Copilot preToolUse hook: keeps harness agents' built-in file tools inside their run.
 
+Declared only in the frontmatter of the agents in .github/agents/ (agent-scoped hooks):
+    python3 .github/hooks/harness_guard.py --agent developer
+so it never runs for default chat or other agents.
+
 Reads the hook payload (JSON) on stdin. Allows by printing {} (no decision, normal
 approval flow). Denies by printing a permissionDecision "deny" with the reason, the
 reason also on stderr, and exit code 2. Any error inside the guard denies (fail closed).
@@ -33,9 +37,10 @@ def main() -> int:
         from runtime import guard
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
-        allowed, reason, record = guard.decide(payload)
-        if record is not None:
-            guard.log_decision(record)
+        args = sys.argv[1:]
+        agent = args[args.index("--agent") + 1] if "--agent" in args[:-1] else ""
+        allowed, reason, record = guard.decide(payload, agent)
+        guard.log_decision(record)
     except Exception as exc:  # fail closed: a broken guard must not let writes through
         return deny(f"guard error: {type(exc).__name__}: {exc}")
     if not allowed:
