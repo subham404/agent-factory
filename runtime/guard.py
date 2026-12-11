@@ -84,6 +84,8 @@ def parse_payload(payload: dict) -> tuple[str, dict, Path, str | None]:
             args = json.loads(args) if args.strip() else {}
         except ValueError:
             args = {"_raw": args}
+        if isinstance(args, str):
+            args = {"_raw": args}
     if not isinstance(args, dict):
         args = {}
     cwd = Path(payload.get("cwd") or st.ROOT)

@@ -415,6 +415,31 @@ def test_guard_parses_apply_patch_and_claude_style_payloads():
     assert not _call("Edit", {"file_path": str(root / "src" / "a.py")}, pascal=True)[0]
 
 
+@pytest.mark.parametrize(("agent", "target"), [
+    ("ba", "docs/requirements.md"),
+    ("architect", "docs/architecture.md"),
+    ("developer", "src/app.py"),
+    ("tester", "tests/test_app.py"),
+])
+def test_guard_parses_string_apply_patch_for_each_writing_agent(agent, target, tmp_path):
+    rid, root = _run_with_handoff(agent)
+    patch = f"*** Begin Patch\n*** Delete File: {root / target}\n*** End Patch\n"
+    for args, pascal in [(patch, True), (patch, False), ({"input": patch}, True)]:
+        assert _call("apply_patch", args, hook=agent, pascal=pascal)[0]
+    relative_patch = f"*** Begin Patch\n*** Delete File: workspace/runs/{rid}/{target}\n*** End Patch\n"
+    assert _call("apply_patch", relative_patch, hook=agent, cwd=tmp_path)[0]
+    assert not _call("apply_patch", patch, agent="reviewer", hook=agent)[0]
+    outside_policy = f"*** Begin Patch\n*** Delete File: {root / 'other.txt'}\n*** End Patch\n"
+    assert not _call("apply_patch", outside_policy, hook=agent, pascal=True)[0]
+    mixed_patch = (f"*** Begin Patch\n*** Delete File: {root / target}\n"
+                   f"*** Delete File: {root / 'other.txt'}\n*** End Patch\n")
+    assert not _call("apply_patch", mixed_patch, hook=agent)[0]
+    assert not _call("apply_patch", "*** Begin Patch\n*** End Patch\n", hook=agent)[0]
+    st.update_goal(rid, "new goal", reason="changed")
+    allowed, reason, _ = _call("apply_patch", patch, hook=agent, pascal=True)
+    assert not allowed and reason.startswith("CANCELLED")
+
+
 def test_guard_scopes_searches_and_refuses_terminal_and_unknown_tools(tmp_path):
     rid, root = _run_with_handoff("reviewer")
     prefix = f"workspace/runs/{rid}/"
@@ -464,9 +489,12 @@ def test_guard_hook_script_end_to_end(tmp_path):
 
     ok = run({"tool_name": "create_file", "tool_input": {"filePath": str(root / "src" / "a.py")}})
     assert ok.returncode == 0 and json.loads(ok.stdout) == {}
+    patch = f"*** Begin Patch\n*** Delete File: {root / 'src' / 'a.py'}\n*** End Patch\n"
+    ok_patch = run({"tool_name": "apply_patch", "tool_input": json.dumps(patch)})
+    assert ok_patch.returncode == 0 and json.loads(ok_patch.stdout) == {}
     bad = run({"tool_name": "create_file", "tool_input": {"filePath": str(tmp_path / "x.py")}})
     out = json.loads(bad.stdout)
     assert bad.returncode == 2 and out["permissionDecision"] == "deny"
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     log = (st.run_dir(rid) / "guard_log.jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line)["decision"] for line in log] == ["allow", "deny"]
+    assert [json.loads(line)["decision"] for line in log] == ["allow", "allow", "deny"]

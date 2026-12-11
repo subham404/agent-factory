@@ -4,4 +4,5 @@ __pycache__/
 .pytest_cache/
 
 # Runtime log written by the Copilot hook guard
-runs/*/guard_log.jsonl
+runs/*
+workspace/
