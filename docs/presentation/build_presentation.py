@@ -236,20 +236,50 @@ SLIDES = [
                   "findings and files changed.",
     },
     {
+        "title": "The custom tools (harness MCP server)",
+        "table": [("Tool", "What it does", "Called by"),
+                  ("run_start", "Creates a run and its workspace (empty or copied)", "orchestrator"),
+                  ("run_get_state", "Status, goal version, plan, attempts, open hand-offs", "orchestrator"),
+                  ("run_update_state", "Logs an outcome; sets plan, status or the gate", "orchestrator, workers"),
+                  ("context_init", "Opens a hand-off: attempt, invocation_id, context", "orchestrator"),
+                  ("context_get", "Returns the agent's task, skills, artifacts, id", "all agents"),
+                  ("context_append", "Adds a note to the agent's own context", "workers"),
+                  ("handoff_cancel", "Closes stale or abandoned hand-offs", "orchestrator"),
+                  ("goal_update", "Replaces or amends the goal, keeps the old one", "orchestrator"),
+                  ("interrupt_request", "Asks the run to stop; workers are refused", "human"),
+                  ("run_resume", "Approves a pending goal and resumes the run", "human only"),
+                  ("ws_run_command", "Runs a command in the Docker sandbox", "developer, tester")],
+        "table_cols": [0.05, 0.25, 0.75],
+        "table_step": 0.057,
+        "table_font": 9.8,
+        "table_mono": 0,
+        "table_top": 0.785,
+        "note": "File reads and writes use Copilot's built-in tools, checked by the PreToolUse hook (runtime/guard.py)",
+        "script": "These are the eleven tools the harness MCP server provides. Most belong to the orchestrator: "
+                  "run_start creates a run and its workspace, run_get_state shows where the run stands, "
+                  "context_init opens a hand-off and returns the invocation id, handoff_cancel closes stale "
+                  "ones, and goal_update changes the goal. Workers use context_get to read their task and "
+                  "skills, context_append for notes, and run_update_state to log their own outcome. "
+                  "interrupt_request and run_resume are for the human. ws_run_command runs a command for the "
+                  "developer or tester in the Docker sandbox. Note what is not here: reading and writing files "
+                  "uses Copilot's built-in tools, and a hook checks every such call.",
+    },
+    {
         "title": "The run loop",
         "flow": ["run_start", "run_get_state", "context_init", "delegate", "worker logs",
                  "gate"],
         "bullets": ["Order: ba -> architect -> developer -> reviewer -> tester",
-                    "Reviewer or tester problems -> corrective task to developer (max 2 retries)",
-                    "Each agent: at most 3 delegations per run (max_agent_attempts)",
+                    "Reviewer or tester problems -> corrective task to developer (max_agent_attempts - 1 retries)",
+                    "Each agent: at most max_agent_attempts delegations per run (harness.config.json)",
                     "Workers log their own outcome; the orchestrator logs only its decisions"],
         "script": "This is how a run flows. The orchestrator starts a run with the goal. Then, for each agent in "
                   "order, it does the same steps: read the run state, check for an interrupt and cancel any "
                   "stale hand-offs, open a hand-off with context_init, which returns an invocation id and reserves "
                   "an attempt, and finally delegate. The worker does its job and logs its own outcome against that "
                   "invocation id. If the reviewer or tester finds problems, the developer gets a corrective task, "
-                  "up to two retries. Each agent can be delegated at most three times per run, which prevents "
-                  "endless loops. The run always ends with a gate decision.",
+                  "within a limit. Each agent can be delegated only as many times per run as max_agent_attempts "
+                  "in harness.config.json allows, currently three, which prevents endless loops. The run always "
+                  "ends with a gate decision.",
     },
     {
         "title": "Hand-offs, interrupts and goal changes",
@@ -404,17 +434,23 @@ def render_slide(pdf, n, s, total):
 
         if s.get("table"):
             rows = s["table"]
-            cols = [0.05, 0.22, 0.62]
+            cols = s.get("table_cols", [0.05, 0.22, 0.62])
+            step = s.get("table_step", 0.093)
+            size = s.get("table_font", 11.5)
+            mono = s.get("table_mono", 2)
+            top = s.get("table_top", 0.76)
+            half = step * 0.38
             for r, row in enumerate(rows):
-                ry = 0.76 - r * 0.093
+                ry = top - r * step
                 if r == 0:
-                    ax.add_patch(plt.Rectangle((0.04, ry - 0.035), 0.92, 0.07, fc=C_MCP[0], ec="none"))
+                    ax.add_patch(plt.Rectangle((0.04, ry - half), 0.92, 2 * half, fc=C_MCP[0], ec="none"))
                 elif r % 2 == 0:
-                    ax.add_patch(plt.Rectangle((0.04, ry - 0.035), 0.92, 0.07, fc="#f9fafb", ec="none"))
+                    ax.add_patch(plt.Rectangle((0.04, ry - half), 0.92, 2 * half, fc="#f9fafb", ec="none"))
                 for c, cell in enumerate(row):
-                    ax.text(cols[c], ry, cell, va="center", fontsize=11.5,
-                            fontweight="bold" if r == 0 or c == 0 else "normal",
-                            color=C_MCP[1] if r == 0 else INK, family="monospace" if c == 2 and r else None)
+                    ax.text(cols[c], ry, cell, va="center", fontsize=size,
+                            fontweight="bold" if r == 0 or (c == 0 and mono != 0) else "normal",
+                            color=C_MCP[1] if r == 0 else INK,
+                            family="monospace" if c == mono and r else None)
             ax.text(0.05, 0.06, s["note"], fontsize=10.5, color=MUTED, style="italic")
 
         for b in s.get("bullets", []):

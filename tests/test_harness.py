@@ -12,6 +12,7 @@ from runtime import workspace as ws
 def tmp_env(tmp_path, monkeypatch):
     monkeypatch.setattr(st, "RUNS_DIR", tmp_path / "runs")
     monkeypatch.setattr(st, "CONFIG_PATH", tmp_path / "config.json")
+    (tmp_path / "config.json").write_text(json.dumps({"max_agent_attempts": 3}))
     monkeypatch.setattr(ws, "WORKSPACE", tmp_path / "workspace")
     monkeypatch.setattr(ctx, "BUDGET_TOKENS", 400)
     (tmp_path / "workspace").mkdir()
@@ -58,7 +59,7 @@ def test_goal_update_auto_applies_and_continues():
 @pytest.fixture
 def manual_approval(tmp_path, monkeypatch):
     cfg = tmp_path / "manual.json"
-    cfg.write_text(json.dumps({"auto_approve_goal_updates": False}))
+    cfg.write_text(json.dumps({"auto_approve_goal_updates": False, "max_agent_attempts": 3}))
     monkeypatch.setattr(st, "CONFIG_PATH", cfg)
 
 
@@ -122,10 +123,23 @@ def test_failed_context_initialization_does_not_consume_attempt():
     assert st.load(rid)["agent_attempts"] == {}
 
 
-def test_attempt_limit_cannot_be_raised_above_three(tmp_path):
+def test_attempt_limit_is_read_from_config():
     st.CONFIG_PATH.write_text(json.dumps({"max_agent_attempts": 4}))
     rid = st.create_run("g")["run_id"]
-    with pytest.raises(st.StateError, match="between 1 and 3"):
+    for _ in range(4):
+        inv = ctx.init_context(rid, "developer", "implement")["invocation_id"]
+        ho.log_outcome(rid, inv, {"agent": "developer", "task": "t", "result": "r", "status": "ok"})
+    with pytest.raises(st.StateError, match="limit reached for developer \\(4 attempts\\)"):
+        ctx.init_context(rid, "developer", "implement")
+    assert st.load(rid)["agent_attempts"] == {"developer": 4}
+
+
+@pytest.mark.parametrize("cfg, msg", [({}, "not set"), ({"max_agent_attempts": 0}, "1 or more"),
+                                      ({"max_agent_attempts": "3"}, "1 or more")])
+def test_attempt_limit_must_be_configured(cfg, msg):
+    st.CONFIG_PATH.write_text(json.dumps(cfg))
+    rid = st.create_run("g")["run_id"]
+    with pytest.raises(st.StateError, match=msg):
         ctx.init_context(rid, "developer", "implement")
     assert st.load(rid)["agent_attempts"] == {}
 

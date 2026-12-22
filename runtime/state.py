@@ -29,8 +29,8 @@ STOP_STATUSES = STATUSES - {"running"}
 GATE_DECISIONS = {"shipped", "blocked", "shipped_with_waiver"}
 INPUT_SOURCES = {"user", "generated"}
 OK_STATUSES = {"ok", "approved", "passed", "done"}
-DEFAULT_CONFIG = {"max_agent_attempts": 3, "shipped_requires": ["reviewer", "tester"],
-                  "auto_approve_goal_updates": True}
+# max_agent_attempts has no default: it must be set in harness.config.json (see handoff.py).
+DEFAULT_CONFIG = {"shipped_requires": ["reviewer", "tester"], "auto_approve_goal_updates": True}
 DELEGATED_AGENTS = {"ba", "architect", "developer", "reviewer", "tester"}
 
 _thread_lock = threading.RLock()

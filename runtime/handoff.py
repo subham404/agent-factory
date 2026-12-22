@@ -35,15 +35,24 @@ def stale_reason(state: dict, inv: dict) -> str | None:
     return None
 
 
+def max_agent_attempts() -> int:
+    """Delegations allowed per agent per run, read from harness.config.json (no default)."""
+    limit = st.config().get("max_agent_attempts")
+    if limit is None:
+        raise st.StateError(f"max_agent_attempts is not set in {st.CONFIG_PATH.name}")
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        raise st.StateError(f"max_agent_attempts in {st.CONFIG_PATH.name} must be a whole "
+                            f"number of 1 or more, got {limit!r}")
+    return limit
+
+
 def open_handoff(state: dict, agent: str) -> dict:
     """Open a hand-off inside an st._mutate callback. Raises if not allowed."""
     if state["status"] != "running":
         raise st.StateError(f"cannot delegate while run is {state['status']}")
     attempts = state.setdefault("agent_attempts", {})
     count = attempts.get(agent, 0)
-    limit = st.config()["max_agent_attempts"]
-    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 3:
-        raise st.StateError("max_agent_attempts must be an integer between 1 and 3")
+    limit = max_agent_attempts()
     if count >= limit:
         raise st.StateError(f"agent attempt limit reached for {agent} ({limit} attempts); "
                             "stop delegating and decide blocked if required work remains.")
