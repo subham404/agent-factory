@@ -449,6 +449,12 @@ def test_guard_scopes_searches_and_refuses_terminal_and_unknown_tools(tmp_path):
     assert _call("file_search", {"query": prefix + "**/*.md"}, cwd=tmp_path)[0]
     assert not _call("file_search", {"query": "**/state.json"}, cwd=tmp_path)[0]
     assert not _call("Grep", {"path": str(root), "glob": "../**"}, pascal=True)[0]
+    # glob / grep without path (path defaults to cwd): the pattern itself must be scoped
+    assert _call("glob", {"pattern": prefix + "docs/**/*.md"}, cwd=tmp_path)[0]
+    assert not _call("glob", {"pattern": "**/*.md"}, cwd=tmp_path)[0]
+    assert not _call("glob", {"pattern": prefix + "../other/**"}, cwd=tmp_path)[0]
+    assert _call("grep", {"pattern": "x", "glob": prefix + "src/**"}, cwd=tmp_path)[0]
+    assert not _call("grep", {"pattern": "x"}, cwd=tmp_path)[0]
     allowed, reason, _ = _call("run_in_terminal", {"command": "cat /etc/passwd"})
     assert not allowed and "ws_run_command" in reason
     assert not _call("semantic_search", {"query": "secrets"})[0]

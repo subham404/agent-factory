@@ -233,20 +233,24 @@ def check(agent: str, rid: str | None, state: dict | None, tool: str, args: dict
             _inside(rid, p, cwd)
         return
     if k in GLOB_TOOLS:
-        if "query" not in args:                      # Claude-style Glob(path, pattern)
-            if not args.get("path"):
-                raise Denied(f"the search path must be inside the run folder. {_hint(rid)}")
+        if "query" in args:                          # VS Code file_search(query)
+            _scoped_glob(rid, args.get("query"), cwd, "the file search query")
+        elif args.get("path"):                       # Claude/Copilot CLI glob(pattern, path)
             _inside(rid, args["path"], cwd)
             _relative_pattern(args.get("pattern"), "the search pattern")
-        else:                                        # VS Code file_search(query)
-            _scoped_glob(rid, args.get("query"), cwd, "the file search query")
+        else:                                        # glob(pattern), path defaults to cwd
+            _scoped_glob(rid, args.get("pattern"), cwd,
+                         "the search pattern (or pass path inside the run folder)")
         return
     if k in GREP_TOOLS:
-        if args.get("path"):                         # Claude-style Grep(path, glob)
+        if args.get("path"):                         # Claude/Copilot CLI grep(pattern, path, glob)
             _inside(rid, args["path"], cwd)
             _relative_pattern(args.get("glob"), "the search glob")
-        else:                                        # VS Code grep_search(includePattern)
+        elif "includePattern" in args:               # VS Code grep_search(includePattern)
             _scoped_glob(rid, args.get("includePattern"), cwd, "the search includePattern")
+        else:                                        # grep(pattern, glob), path defaults to cwd
+            _scoped_glob(rid, args.get("glob"), cwd,
+                         "the search glob (or pass path inside the run folder)")
         return
     if k in WRITE_TOOLS or k in MKDIR_TOOLS:
         if agent not in ws.WRITE_POLICY:

@@ -9,7 +9,7 @@ Files: your run folder is workspace/runs/<run_id>/ (run_id is in context_get and
 
 1. Call context_get with agent "architect" for your task. Keep its invocation_id (it is also in your delegation prompt); pass it on every context_append and run_update_state call.
 2. Read workspace/runs/<run_id>/docs/requirements.md.
-3. Design the solution: components, file layout, data flow, data format, key decisions and trade-offs. Keep it small and concrete. If your artifacts include an existing docs/architecture.md, amend it instead of starting over.
+3. Design the solution: components, file layout, data flow, data format, key decisions and trade-offs. Keep it small and concrete. Existing docs come only through the artifacts in context_get, with their content. If docs/architecture.md is among them, amend it instead of starting over. If it is not, it does not exist yet: create it. Do not search for, list or read docs/architecture.md before you have written it.
 4. Save it to workspace/runs/<run_id>/docs/architecture.md with the built-in edit tools.
 5. Log your outcome yourself with run_update_state (agent "architect", entry_status "ok" or "failed", your invocation_id).
 
