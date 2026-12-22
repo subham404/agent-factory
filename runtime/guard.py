@@ -12,9 +12,11 @@ ws_read_file / ws_list_files / ws_write_file MCP tools enforced:
 - the built-in terminal is refused; commands go through ws_run_command (Docker);
 - any other tool that is not known to be harmless is refused (fail closed).
 
-Scope: the hook is declared only in the frontmatter of the six agents in
-.github/agents/ (agent-scoped hooks), each passing its own name with --agent. Default
-chat and any other agent never run it, so they keep full access to the repo.
+Scope: a repo-wide hook (.github/hooks/harness_guard.json) fires for every tool call
+but enforces only when the payload names a harness agent (agentType / agent_type, sent
+for subagents: the five workers). The orchestrator, selected directly and so not named
+in its payload, has an agent-scoped hook in its frontmatter (--agent orchestrator).
+Default chat and other agents are allowed straight away, so they keep full access.
 
 Which agent is calling: the agent named in the hook payload (agent_type, agentName, ...)
 if it is a harness agent, else the --agent of the hook that fired. A hook fired from the

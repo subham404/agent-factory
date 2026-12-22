@@ -498,3 +498,40 @@ def test_guard_hook_script_end_to_end(tmp_path):
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     log = (st.run_dir(rid) / "guard_log.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["decision"] for line in log] == ["allow", "allow", "deny"]
+
+
+def test_global_hook_guards_only_named_harness_subagents(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    rid, root = _run_with_handoff("developer")
+    hooks = Path(__file__).resolve().parent.parent / ".github" / "hooks"
+    cfg = json.loads((hooks / "harness_guard.json").read_text(encoding="utf-8"))
+    assert "--agent" not in cfg["hooks"]["preToolUse"][0]["bash"]
+    env = dict(os.environ, HARNESS_RUNS_DIR=str(st.RUNS_DIR), HARNESS_WORKSPACE=str(ws.WORKSPACE),
+               HARNESS_CONFIG=str(st.CONFIG_PATH))
+
+    def run(payload):                                  # no --agent: repo-wide mode
+        return subprocess.run([sys.executable, str(hooks / "harness_guard.py")],
+                              input=json.dumps(payload),
+                              capture_output=True, text=True, env=env, timeout=30)
+
+    outside = {"toolName": "create_file", "toolArgs": json.dumps({"filePath": str(tmp_path / "x.py")})}
+    # default chat / other agents: no agentType, allowed and not logged
+    r = run(outside)
+    assert r.returncode == 0 and json.loads(r.stdout) == {}
+    assert not (st.run_dir(rid) / "guard_log.jsonl").exists()
+    assert run(dict(outside, agentType="Plan")).returncode == 0
+    # a harness subagent named in the payload: the policy applies
+    r = run(dict(outside, agentType="developer"))
+    assert r.returncode == 2 and json.loads(r.stdout)["permissionDecision"] == "deny"
+    inside = {"toolName": "create_file", "agent_type": "developer",
+              "toolArgs": json.dumps({"filePath": str(root / "src" / "a.py")})}
+    assert run(inside).returncode == 0
+    assert run(dict(inside, agent_type="reviewer")).returncode == 2
+    log = [json.loads(line) for line in
+           (st.run_dir(rid) / "guard_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(e["agent"], e["hook_agent"], e["decision"]) for e in log] == [
+        ("developer", "global", "deny"), ("developer", "global", "allow"),
+        ("reviewer", "global", "deny")]

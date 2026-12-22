@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "python3 .github/hooks/harness_guard.py",
+        "powershell": "py .github/hooks/harness_guard.py",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}

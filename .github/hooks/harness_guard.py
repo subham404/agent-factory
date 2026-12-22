@@ -1,8 +1,14 @@
 """Copilot preToolUse hook: keeps harness agents' built-in file tools inside their run.
 
-Declared only in the frontmatter of the agents in .github/agents/ (agent-scoped hooks):
-    python3 .github/hooks/harness_guard.py --agent developer
-so it never runs for default chat or other agents.
+Two entry points:
+- Repo-wide hook, .github/hooks/harness_guard.json (no --agent). It fires for every
+  Copilot tool call in the repo. It enforces the rules only when the payload names a
+  harness agent (agentType / agent_type), which Copilot sends for subagents, i.e. the
+  five workers the orchestrator delegates to. Any other call (default chat, other
+  agents) is allowed at once with {} and not logged.
+- Agent-scoped hook in the orchestrator's frontmatter (--agent orchestrator). The
+  orchestrator is selected directly, so its payload carries no agentType and the
+  repo-wide hook cannot recognise it.
 
 Reads the hook payload (JSON) on stdin. Allows by printing {} (no decision, normal
 approval flow). Denies by printing a permissionDecision "deny" with the reason, the
@@ -39,7 +45,15 @@ def main() -> int:
         payload = json.loads(raw) if raw.strip() else {}
         args = sys.argv[1:]
         agent = args[args.index("--agent") + 1] if "--agent" in args[:-1] else ""
-        allowed, reason, record = guard.decide(payload, agent)
+        if agent:                       # agent-scoped hook (orchestrator frontmatter)
+            allowed, reason, record = guard.decide(payload, agent)
+        else:                           # repo-wide hook (.github/hooks/harness_guard.json)
+            payload_agent = guard.parse_payload(payload)[3]
+            if payload_agent is None:   # not a harness subagent: default chat, other agents
+                print("{}")
+                return 0
+            allowed, reason, record = guard.decide(payload, payload_agent)
+            record["hook_agent"] = "global"
         guard.log_decision(record)
     except Exception as exc:  # fail closed: a broken guard must not let writes through
         return deny(f"guard error: {type(exc).__name__}: {exc}")

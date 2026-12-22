@@ -103,7 +103,7 @@ def draw_architecture(ax):
 
     # 3 MCP server tool groups, each listing the agents that call its tools
     groups = [
-        ("Run & gate", "run_start\nrun_get_state\nrun_update_state\nrun_resume (human only)",
+        ("Run & gate", "run_start\nrun_get_state\nrun_update_state",
          "orchestrator\nrun_update_state: also every worker"),
         ("Hand-off & interrupt", "context_init  |  handoff_cancel\ninterrupt_request\ngoal_update\n"
                                  "stale invocation_id -> CANCELLED",
@@ -111,7 +111,7 @@ def draw_architecture(ax):
         ("Context", "context_get\ncontext_append",
          "context_get: all agents\ncontext_append: ba, architect,\ndeveloper, reviewer, tester"),
         ("Workspace & files", "ws_run_command  (Docker)\nCopilot built-in read | search | edit,\n"
-                              "checked by a PreToolUse hook",
+                              "checked by the repo-wide guard hook",
          "ws_run_command: developer, tester\nread / search: all agents\n"
          "edit: ba, architect, developer, tester"),
     ]
@@ -209,7 +209,8 @@ SLIDES = [
                   "orchestrator plans and delegates to five specialist workers, each with a fixed write area. Layer "
                   "three is the MCP server called harness, with four groups of tools: run and gate, hand-off and "
                   "interrupt, context, and the sandboxed command runner. Agents read and write files with Copilot's "
-                  "own built-in tools, but every such call first passes a hook declared on the harness agents. "
+                  "own built-in tools, but every such call first passes a repo-wide guard hook, which checks the "
+                  "workers by name; the orchestrator has its own hook. "
                   "Layer four is the Python runtime that enforces the rules: state, hand-offs, context, the file "
                   "guard behind that hook, and the workspace. At the "
                   "bottom is storage: the run's state and log, a per-run workspace with the docs, source and tests, "
@@ -284,16 +285,17 @@ SLIDES = [
     },
     {
         "title": "Safety and isolation",
-        "bullets": ["Built-in file tools checked by a PreToolUse hook on each harness agent (runtime/guard.py)",
+        "bullets": ["Built-in file tools checked by a repo-wide preToolUse hook (runtime/guard.py)",
                     "Reads only in the run's folder; writes only in the agent's WRITE_POLICY path, live hand-off",
                     "Commands only in Docker: no network, read-only root, all capabilities dropped",
                     "Built-in terminal refused; non-root uid 65534, resource limits, no host fallback",
                     "Per-agent context with a token budget; old entries trimmed, never summarized",
                     "Atomic state writes and a readable run_log.md for audit"],
-        "script": "On safety. Agents use Copilot's built-in file tools, but each harness agent declares a hook "
-                  "that runs before every tool call. The hook's Python policy keeps reads inside the run's own "
-                  "folder and allows writes only to the agent's own path while its hand-off is live; default chat "
-                  "is not affected. The built-in terminal is refused. Commands never run on the host: they run in a Docker "
+        "script": "On safety. Agents use Copilot's built-in file tools, but one repo-wide hook runs before every "
+                  "tool call. When Copilot names a harness worker in the call, the hook's Python policy keeps reads "
+                  "inside the run's own folder and allows writes only to the agent's own path while its hand-off "
+                  "is live. The orchestrator, which Copilot does not name, has its own hook in its agent file. "
+                  "Default chat is not affected. The built-in terminal is refused. Commands never run on the host: they run in a Docker "
                   "container with no network, a read-only file system, all Linux capabilities dropped, a "
                   "non-root user and resource limits. If Docker is missing, the command is refused rather than "
                   "falling back to the host. Each agent sees only its own prompt, skills, task and chosen files, "
@@ -328,13 +330,15 @@ SLIDES = [
                     "Delegation is cooperative: the client could skip context_init",
                     "Prompt files are advisory; the real safeguards are tool lists and Python checks",
                     "Copilot support for agent frontmatter (tools, hooks) varies by version",
+                    "Workers are recognised only if Copilot names the subagent in the hook payload",
                     "The file guard hook is a preview feature: it needs hooks enabled and a trusted folder",
                     "No memory beyond a run's own files"],
         "script": "I want to be clear about the limits. The harness stops mistakes, not a deliberately hostile "
                   "model: an agent declares its own name, and approvers are named, not authenticated. Delegation "
                   "itself is controlled by Copilot, so the server cannot force every call through context_init. "
                   "Support for agent settings varies between Copilot plugin versions, and the file guard relies on "
-                  "Copilot hooks, a preview feature that must be enabled for the folder. And there is no long-term "
+                  "Copilot hooks, a preview feature that must be enabled for the folder, and on Copilot naming the "
+                  "subagent in each hook call. And there is no long-term "
                   "memory beyond the files of a run.",
     },
     {
