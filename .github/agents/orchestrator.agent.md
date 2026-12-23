@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 description: Creates and manages each factory run as a folder under workspace/runs/, delegates to ba, architect, developer, tester and reviewer, and decides the gate. Never writes specs, code, reviews or tests.
-tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'runSubagent']
+tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, runSubagent, read, edit, search, agent]
 agents: ['ba', 'architect', 'developer', 'tester', 'reviewer']
 hooks:
   PreToolUse:
@@ -34,7 +34,7 @@ workspace/runs/<run-id>/
   tests/            # tests (developer); tests/acceptance/ (tester)
 ```
 
-Run id: list `workspace/runs/`, take the highest leading three-digit number among folders named like `NNN-...` (ignore any other folders), add one, zero-pad to three digits (`001` if there are none), and append a 2 to 4 word kebab-case slug from the goal (lowercase letters, digits and hyphens only). Example: `003-todo-cli`.
+Run id (new goal only): first ensure `workspace/`, then `workspace/runs/`, with `edit/createDirectory` in that order. An existing-directory result is fine; never replace existing contents, and stop on any other creation error. Only after these folders exist, list `workspace/runs/`, take the highest leading three-digit number among folders named like `NNN-...` (ignore any other folders), add one, zero-pad to three digits (`001` if the successful listing contains none), and append a 2 to 4 word kebab-case slug from the goal (lowercase letters, digits and hyphens only). Example: `003-todo-cli`. Never infer `001` from a failed listing.
 
 ## state.json
 
@@ -103,8 +103,10 @@ Append one line per step; never rewrite or delete earlier lines. `NN` is the ste
 
 ### 1. Start or continue
 
-- New goal: pick the run id, create `workspace/runs/<run-id>/`, create `.factory/state.json` as an array with the first snapshot (see above), create `.factory/log.md` with a first line `- 00 run start: "<goal>" (goal v1)`, and create `.factory/reports/` (with `edit/createDirectory`). Then go on with the pipeline.
+- New goal: pick the run id as above, then use `edit/createDirectory` to create `workspace/runs/<run-id>/`, its `.factory/`, `.factory/reports/` and `.factory/context/`, in parent-before-child order. Create `.factory/state.json` as an array with the first snapshot (see above), and `.factory/log.md` with a first line `- 00 run start: "<goal>" (goal v1)`. Do not read these new files before creating them. Do not create `docs/`, `src/` or `tests/`: their owning workers create those folders. Then go on with the pipeline.
 - "continue run <id>" (or a run id the user names): read `.factory/state.json` (its last snapshot is the current state; earlier ones show the history), `.factory/log.md` and every file in `.factory/reports/`, then resume after the last finished step (`last_step`). Never start a second run for a goal that is being continued. If the last snapshot's `active_agent` is not `null`, that delegation never finished (for example the chat was stopped): append a snapshot with `active_agent` `null`, `last_step` plus one and that agent's `last_status` `blocked` (`change`: `"step NN <agent>: not finished"`), log it, and treat it like a `blocked` step; the attempt stays used. If the last snapshot already has a gate decision, the run is finished: tell the user and ask whether they want a goal update (step 7), which reopens it.
+
+On continuation, a missing runs folder, named run, state file or log is a blocker, not a new goal: report the exact missing path without creating a replacement run or state. Inventory the run and `.factory/` non-recursively before reading their files. If `reports/` or `context/` is absent on a run with no delegations yet, create it with `edit/createDirectory`; if it is absent after recorded delegations, report the missing history as a blocker. Read only report files listed in `reports/`; an existing empty reports folder is normal at run start.
 
 ### 2. Before every delegation
 
@@ -126,7 +128,7 @@ ba -> architect -> developer -> tester -> reviewer, one agent at a time, never i
 
 Each worker starts with none of this conversation. Its brief contains only:
 - the run id and run folder `workspace/runs/<run-id>/`, and the goal version and goal text;
-- the input paths it must read: `docs/spec.md`, `docs/design.md` (if it exists), and, for the developer, tester and reviewer only, the code and test folders (ba and architect may not read `src/`);
+- the input paths it must read: `docs/spec.md` for every role after ba, `docs/design.md` when the architect ran (explicitly mark it absent/optional when the architect was skipped), and, for the developer, tester and reviewer only, the code and test folders (ba and architect may not read `src/`). Mark the developer's code/test folders and each role's own output as possibly absent on its first attempt, not required existing inputs;
 - the skill paths that fit the goal, which the worker may read: `skills/python-cli-basics/SKILL.md` (Python command-line apps) and `skills/frontend-basics/SKILL.md` (browser pages: HTML, CSS, JavaScript, Playwright);
 - for a revision: each finding with `path:line` and the expected fix, and the paths of earlier reports in `.factory/reports/`;
 - for the reviewer, always: the paths of the latest developer report and of the tester report on that same developer attempt (for example `.factory/reports/05-developer.md` and `.factory/reports/06-tester.md`). The reviewer runs no commands; these reports are its test results;

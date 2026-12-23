@@ -1,7 +1,7 @@
 ---
 name: ba
 description: Business analyst. Turns the goal into a spec with numbered behaviors and an acceptance table in docs/spec.md.
-tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory']
+tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, read, edit, search]
 hooks:
   PreToolUse:
     - type: command
