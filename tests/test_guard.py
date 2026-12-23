@@ -295,3 +295,30 @@ def test_apply_patch_run_start_files(ws, stars, key):
     assert ok, reason
     bad = files + [p("001-browser-calculator", "src/app.js")]
     assert not call("apply_patch", "orchestrator", root, **{key: _patch(root, stars, bad)})[0]
+
+
+@pytest.mark.parametrize("encode", [lambda patch: patch, json.dumps])
+def test_raw_edit_patch_is_checked_by_hook(ws, encode):
+    root = ws.parent.parent
+    files = [p("001-browser-calculator", ".factory/state.json"),
+             p("001-browser-calculator", ".factory/log.md")]
+    payload = {"tool_name": "Edit", "cwd": str(root)}
+    payload["tool_input"] = encode(_patch(root, "***", files))
+    result = run_hook(ws, "orchestrator", payload)
+    assert result.returncode == 0, result.stderr
+
+    payload["tool_input"] = encode(_patch(root, "***", files + [
+        p("001-browser-calculator", "src/app.js")]))
+    result = run_hook(ws, "orchestrator", payload)
+    assert result.returncode == 2
+    assert "may only write" in result.stderr
+
+    payload["tool_input"] = encode(
+        f"not a patch\n*** Add File: {root / files[0]}\n+x")
+    assert run_hook(ws, "orchestrator", payload).returncode == 2
+
+    payload["tool_input"] = encode(
+        f"*** Begin Patch\n*** Update File: {root / files[0]}\n"
+        f"*** Move to: {root / p('001-browser-calculator', 'src/app.js')}\n"
+        "@@\n-x\n+y\n*** End Patch")
+    assert run_hook(ws, "orchestrator", payload).returncode == 2

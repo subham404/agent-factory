@@ -230,7 +230,12 @@ def _collect_paths(obj, out: list[str]) -> None:
 def _paths(args: dict, tool_key: str) -> list[str]:
     out: list[str] = []
     _collect_paths(args, out)
-    if tool_key == "applypatch":
+    raw = args.get("_raw")
+    raw_lines = raw.strip().splitlines() if isinstance(raw, str) else []
+    raw_edit_patch = (tool_key == "edit" and set(args) == {"_raw"}
+                      and len(raw_lines) >= 2 and raw_lines[0] == "*** Begin Patch"
+                      and raw_lines[-1] == "*** End Patch")
+    if tool_key == "applypatch" or raw_edit_patch:
         # the patch body may sit under any argument name (input, patch, patchText, ...)
         for text in _strings(args):
             out += [a or b for a, b in PATCH_FILE_RE.findall(text)]
