@@ -59,6 +59,7 @@ GUARD_LOG = ".factory/guard_log.jsonl"
 
 def _key(name: str) -> str:
     n = (name or "").lower()
+    n = n.rsplit("/", 1)[-1]          # tool-picker names: edit/createFile -> createfile
     for prefix in ("copilot_", "vscode_"):
         if n.startswith(prefix):
             n = n[len(prefix):]
@@ -296,6 +297,8 @@ def _check_write(agent: str, rid: str | None, value: str, cwd: Path, mkdir: bool
     """Raise unless agent may write this path. Returns the run-relative path."""
     target = _to_path(value, cwd)
     if agent == "orchestrator":
+        if mkdir and target in (runs_dir(), runs_dir().parent):
+            return "."   # workspace/ or workspace/runs/ on a fresh checkout
         run = _run_of(target)
         if not run:
             raise Denied(f"the orchestrator may only write inside workspace/runs/<run-id>/.factory/ "
@@ -412,15 +415,15 @@ def decide(payload: dict, hook_agent: str) -> tuple[bool, str, dict]:
 
 def log_decision(record: dict) -> None:
     """Append to workspace/runs/<run_id>/.factory/guard_log.jsonl (best effort).
-    Calls that cannot be tied to a run with a .factory/ folder are not logged."""
+    Calls that cannot be tied to a run with a .factory/ folder (for example while the
+    orchestrator is still creating the run) go to workspace/guard_log.jsonl instead."""
     rid = record.get("run_id")
-    if not rid:
-        return
-    factory = runs_dir() / rid / ".factory"
-    if not factory.is_dir():
-        return
+    factory = runs_dir() / rid / ".factory" if rid else None
+    target = (factory / "guard_log.jsonl" if factory and factory.is_dir()
+              else runs_dir().parent / "guard_log.jsonl")
     try:
-        with open(factory / "guard_log.jsonl", "a", encoding="utf-8") as fh:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError:
         pass

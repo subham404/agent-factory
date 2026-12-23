@@ -211,3 +211,35 @@ def test_hook_script_allow_and_deny(ws):
     assert bad.returncode == 2
     assert json.loads(bad.stdout)["permissionDecision"] == "deny"
     assert (ws / RUN / ".factory" / "guard_log.jsonl").is_file()
+
+
+# ------------------------------------------------------- fresh checkout fixes
+def test_orchestrator_creates_workspace_folders_on_fresh_checkout(ws):
+    root = ws.parent.parent
+    for d in ("workspace", "workspace/runs", str(root / "workspace" / "runs")):
+        ok, reason, _ = call("create_directory", "orchestrator", root, dirPath=d)
+        assert ok, reason
+    assert not call("create_directory", "orchestrator", root, dirPath=str(root))[0]
+    assert not call("create_directory", "orchestrator", root, dirPath=str(root.parent))[0]
+    assert not call("create_file", "orchestrator", root, filePath="workspace/runs/notes.md")[0]
+    write_state(ws, RUN, "developer")
+    assert not call("create_directory", "developer", root, payload_agent="developer",
+                    dirPath="workspace/runs")[0]
+
+
+@pytest.mark.parametrize("tool", ["edit/createFile", "createFile", "create_file",
+                                  "copilot_createFile"])
+def test_tool_picker_names_recognised(ws, tool):
+    root = ws.parent.parent
+    ok, reason, _ = call(tool, "orchestrator", root, filePath=p(RUN, ".factory/log.md"))
+    assert ok, reason
+    assert not call(tool, "orchestrator", root, filePath=p(RUN, "src/app.py"))[0]
+
+
+def test_calls_without_run_logged_to_workspace(ws):
+    root = ws.parent.parent
+    _, _, record = guard.decide({"tool_name": "create_file", "cwd": str(root),
+                                 "tool_input": {"filePath": "README.md"}}, "orchestrator")
+    guard.log_decision(record)
+    line = json.loads((root / "workspace" / "guard_log.jsonl").read_text(encoding="utf-8"))
+    assert line["decision"] == "deny" and "README.md" in line["reason"]
