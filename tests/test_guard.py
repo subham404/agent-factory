@@ -351,7 +351,7 @@ def test_apply_patch_run_start_files(ws, stars, key):
     root = ws.parent.parent
     files = [p("001-browser-calculator", ".factory/state.json"),
              p("001-browser-calculator", ".factory/log.md"),
-             p("001-browser-calculator", ".factory/context/ba.md")]
+             p("001-browser-calculator", ".factory/context/ba-context.md")]
     ok, reason, _ = call("apply_patch", "orchestrator", root, **{key: _patch(root, stars, files)})
     assert ok, reason
     bad = files + [p("001-browser-calculator", "src/app.js")]

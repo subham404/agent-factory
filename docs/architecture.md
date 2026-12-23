@@ -151,7 +151,7 @@ sequenceDiagram
     participant P as Podman container
 
     U->>O: "Build a todo CLI"
-    O->>O: save brief to .factory/context/developer.md
+    O->>O: save brief to .factory/context/developer-context.md
     O->>S: append snapshot: attempts.developer +1, active_agent = developer
     O->>D: runSubagent(brief = paths only)
     D->>H: createFile tests/test_todo.py

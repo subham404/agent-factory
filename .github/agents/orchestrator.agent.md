@@ -26,7 +26,7 @@ workspace/runs/<run-id>/
     state.json      # run state: append-only array of snapshots, last = current; only you write it
     log.md          # one line per step; append only
     reports/        # each worker's full final report: 01-ba.md, 02-architect.md, ...
-    context/        # every brief you sent each worker: ba.md, architect.md, developer.md, tester.md, reviewer.md
+    context/        # every brief you sent each worker: ba-context.md, architect-context.md, developer-context.md, tester-context.md, reviewer-context.md
     commands.log    # written by the harness/run_command tool; never edit it
     guard_log.jsonl # written by the PreToolUse guard hook; never edit it
   docs/             # spec.md (ba), design.md (architect)
@@ -113,7 +113,7 @@ Read `state.json` again and take its last snapshot (never rely on what you remem
 - `status` is `paused` or `awaiting_approval`: stop and tell the user what is needed to continue (set `status` back to `running` by hand, or say "approved, continue" for a goal update).
 - `status` is `blocked`, `shipped` or `shipped_with_waiver`: the run is finished; do not delegate.
 - `attempts.<agent>.used` has reached `max_agent_attempts`: set `status` to `blocked` and `gate` to `{"decision": "blocked", "reason": "<agent> has no attempts left: <why the work is unfinished>", "approver": null}` in one new snapshot, log it, stop and hand over.
-- Otherwise, in this order: save the brief to `.factory/context/<agent>.md` (step 4); append a snapshot with `attempts.<agent>.used` increased by one and `active_agent` set to the agent (`change`: `"attempt <agent> <n>"`); read it back; then call `runSubagent`. The attempt snapshot is your last write before `runSubagent`. Never delegate without saving the brief and recording the attempt first.
+- Otherwise, in this order: save the brief to `.factory/context/<agent>-context.md` (step 4); append a snapshot with `attempts.<agent>.used` increased by one and `active_agent` set to the agent (`change`: `"attempt <agent> <n>"`); read it back; then call `runSubagent`. The attempt snapshot is your last write before `runSubagent`. Never delegate without saving the brief and recording the attempt first.
 
 ### 3. Pipeline
 
@@ -134,7 +134,7 @@ Each worker starts with none of this conversation. Its brief contains only:
 
 Never paste file contents or your own summary of a spec, design or code into a brief. The worker reads the sources itself.
 
-Save every brief before you send it, in `.factory/context/<agent>.md` (one file per agent, for example `.factory/context/developer.md`):
+Save every brief before you send it, in `.factory/context/<agent>-context.md` (one file per agent, for example `.factory/context/developer-context.md`):
 - The file is append-only, one section per delegation. Create it with `edit/createFile` on the agent's first delegation; for later ones, append at the end with `edit/editFiles`. Never change or remove earlier sections.
 - Each section starts with the heading `## Attempt <n> (step <NN>, goal v<version>)`, where `<n>` is the new `attempts.<agent>.used` and `<NN>` is the step number the worker's report will get (`last_step` + 1). Below the heading, put the brief exactly as you will pass it to `runSubagent`, word for word, in a fenced block.
 - Read the file back and check the new section is there and matches the brief. Then append the attempt snapshot (step 2) and call `runSubagent` with that same text, unchanged.
