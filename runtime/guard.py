@@ -19,10 +19,12 @@ with no such run, it has no delegation and is refused.
 
 Which agent is calling: the agent named in the hook payload (agent_type, agentName, ...)
 if it is a factory agent, else the --agent of the agent-scoped hook that fired. When the
-orchestrator's hook fires while exactly one worker is active, the call is treated as that
-worker's (Copilot may run the parent's hooks for a subagent's calls). The one exception:
-a write to that run's .factory/state.json is allowed, so the orchestrator can clear
-active_agent when the worker returns.
+orchestrator's hook fires, a call is treated as a worker's if it touches a run where that
+worker is the active agent (Copilot may run the parent's hooks for a
+subagent's calls); calls into other runs stay the orchestrator's, so a stale active_agent
+in an old run never blocks a new one. The one exception: a write to the worker's run's
+.factory/state.json is allowed, so the orchestrator can clear active_agent when the
+worker returns.
 
 The hook is declared only in the frontmatter of the six agents in .github/agents/, so
 default chat and other agents never run it.
@@ -85,8 +87,10 @@ PASS_TOOLS = {"runsubagent", "task", "agent", "managetodolist", "todowrite", "th
 
 PATH_KEYS = {"filePath", "file_path", "path", "dirPath", "dir_path", "directory",
              "notebook_path", "uri"}
-PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File:\s*(.+?)\s*$|^\*\*\* Move to:\s*(.+?)\s*$",
-                           re.MULTILINE)
+# File headers of an apply_patch body. Normally "*** Add File: <path>", but accept one to
+# three asterisks so a model's slightly malformed patch is still checked, not waved through.
+PATCH_FILE_RE = re.compile(r"^\s*\*{1,3}\s*(?:Add|Update|Delete) File:\s*(.+?)\s*$"
+                           r"|^\s*\*{1,3}\s*Move to:\s*(.+?)\s*$", re.MULTILINE)
 GLOB_CHARS = re.compile(r"[*?\[{]")
 
 
@@ -157,10 +161,15 @@ def parse_payload(payload: dict) -> tuple[str, dict, Path, str | None]:
     return name, args, cwd, agent
 
 
-def identify(hook_agent: str, payload_agent: str | None) -> tuple[str, str | None, bool]:
+def identify(hook_agent: str, payload_agent: str | None,
+             touched: set[str] | None = None) -> tuple[str, str | None, bool]:
     """(agent, run_id, via_orchestrator).
 
-    agent "?" means the orchestrator's hook fired while several workers are active.
+    touched: the run ids the call's paths point into. When the orchestrator's hook fires,
+    the call counts as a worker's only if it touches a run where that worker is active;
+    a call into any other run (or none) is the orchestrator's own. So a stale
+    active_agent left in an old run never blocks the orchestrator in a new one.
+    agent "?" means the call touches several runs that each have an active worker.
     run_id is the worker's delegated run (None for the orchestrator, or for a worker
     with no delegation). via_orchestrator: a worker's call seen by the orchestrator's hook.
     """
@@ -168,9 +177,12 @@ def identify(hook_agent: str, payload_agent: str | None) -> tuple[str, str | Non
     if payload_agent:
         agent, via = payload_agent, False
     elif hook_agent == "orchestrator" and actives:
-        if len(actives) > 1:
+        hits = [(rid, a) for rid, a in actives if rid in (touched or set())]
+        if len(hits) > 1:
             return "?", None, True
-        rid, agent = actives[0]
+        if not hits:
+            return "orchestrator", None, False
+        rid, agent = hits[0]
         return agent, rid, True
     else:
         agent, via = hook_agent, False
@@ -219,10 +231,20 @@ def _paths(args: dict, tool_key: str) -> list[str]:
     out: list[str] = []
     _collect_paths(args, out)
     if tool_key == "applypatch":
-        text = next((v for k, v in args.items() if k in ("input", "patch", "_raw")
-                     and isinstance(v, str)), "")
-        out += [a or b for a, b in PATCH_FILE_RE.findall(text)]
+        # the patch body may sit under any argument name (input, patch, patchText, ...)
+        for text in _strings(args):
+            out += [a or b for a, b in PATCH_FILE_RE.findall(text)]
     return out
+
+
+def _strings(obj) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [s for v in obj.values() for s in _strings(v)]
+    if isinstance(obj, list):
+        return [s for v in obj for s in _strings(v)]
+    return []
 
 
 def _run_of(path: Path) -> str | None:
@@ -233,6 +255,26 @@ def _run_of(path: Path) -> str | None:
         if sandbox.RUN_ID_RE.fullmatch(first):
             return first
     return None
+
+
+def _touched_runs(tool: str, args: dict, cwd: Path) -> set[str]:
+    """Run ids that the call's paths (and search patterns' fixed folders) point into."""
+    values = _paths(args, _key(tool))
+    for k in ("query", "includePattern"):
+        v = args.get(k)
+        if isinstance(v, str) and v.strip():
+            pat = v.strip().replace("\\", "/")
+            m = GLOB_CHARS.search(pat)
+            values.append(pat[:m.start()] if m else pat)
+    runs = set()
+    for v in values:
+        try:
+            run = _run_of(_to_path(v, cwd))
+        except (OSError, ValueError):
+            continue
+        if run:
+            runs.add(run)
+    return runs
 
 
 def _read_bases(agent: str, rid: str | None) -> list[Path]:
@@ -367,8 +409,9 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
         paths = _paths(args, k)
         if not paths:
             raise Denied(f"{tool}: could not find the file path to check. {_hint(agent, rid)}")
-        if (via_orchestrator and k in WRITE_TOOLS and len(paths) == 1
-                and _to_path(paths[0], cwd) == (runs_dir() / rid / STATE_FILE).resolve()):
+        state_file = (runs_dir() / rid / STATE_FILE).resolve() if rid else None
+        if (via_orchestrator and k in WRITE_TOOLS
+                and {_to_path(x, cwd) for x in paths} == {state_file}):
             return   # the orchestrator clearing active_agent after runSubagent returns
         for p in paths:
             _check_write(agent, rid, p, cwd, mkdir=k in MKDIR_TOOLS)
@@ -390,7 +433,7 @@ def decide(payload: dict, hook_agent: str) -> tuple[bool, str, dict]:
                             f"got {hook_agent!r}")
         return False, record["reason"], record
     try:
-        agent, rid, via = identify(hook_agent, payload_agent)
+        agent, rid, via = identify(hook_agent, payload_agent, _touched_runs(tool, args, cwd))
         record.update(agent=agent, run_id=rid)
         if agent == "?":
             # several workers active: allow only reads inside the active runs, no writes

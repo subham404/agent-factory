@@ -136,7 +136,9 @@ def test_orchestrator_hook_while_worker_active(ws):
     ok, _, record = call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))
     assert ok and record["agent"] == "developer" and record["run_id"] == RUN
     assert not call("create_file", "orchestrator", root, filePath=p(RUN, ".factory/reports/02-developer.md"))[0]
-    assert not call("read_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
+    # a call into another run is the orchestrator's own: read allowed, worker paths not
+    assert call("read_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
+    assert not call("create_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
     # exception: the orchestrator clearing active_agent after runSubagent returns
     assert call("replace_string_in_file", "orchestrator", root, filePath=p(RUN, ".factory/state.json"))[0]
 
@@ -145,8 +147,39 @@ def test_orchestrator_hook_with_two_active_workers(ws):
     write_state(ws, RUN, "developer")
     write_state(ws, OTHER, "tester")
     root = ws.parent.parent
-    assert not call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))[0]
-    assert call("read_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))[0]
+    # each call is judged as the worker active in the run it touches
+    ok, _, record = call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))
+    assert ok and record["agent"] == "developer"
+    ok, _, record = call("create_file", "orchestrator", root, filePath=p(OTHER, "tests/acceptance/t.py"))
+    assert ok and record["agent"] == "tester"
+    assert not call("create_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
+    # a call touching both runs is refused for writes
+    assert not call("multi_replace_string_in_file", "orchestrator", root,
+                    replacements=[{"filePath": p(RUN, "src/a.py")},
+                                  {"filePath": p(OTHER, "tests/acceptance/t.py")}])[0]
+
+
+def test_stale_active_agent_in_old_run_does_not_block_new_run(ws):
+    write_state(ws, OTHER, "developer")      # left over from a stopped run
+    root = ws.parent.parent
+    for tool, args in [("create_directory", {"dirPath": "workspace/runs/005-new-run/.factory"}),
+                       ("create_file", {"filePath": p("005-new-run", ".factory/state.json")}),
+                       ("replace_string_in_file", {"filePath": p(RUN, ".factory/state.json")}),
+                       ("create_file", {"filePath": p(RUN, ".factory/reports/01-ba.md")})]:
+        ok, reason, record = call(tool, "orchestrator", root, **args)
+        assert ok and record["agent"] == "orchestrator", reason
+
+
+def test_state_json_exception_with_repeated_paths(ws):
+    write_state(ws, RUN, "developer")
+    root = ws.parent.parent
+    sf = p(RUN, ".factory/state.json")
+    assert call("multi_replace_string_in_file", "orchestrator", root,
+                replacements=[{"filePath": sf}, {"filePath": sf}])[0]
+    patch = f"*** Begin Patch\n*** Update File: {root / sf}\n@@\n-]\n+,{{}}]\n*** End Patch"
+    assert call("apply_patch", "orchestrator", root, input=patch)[0]
+    assert not call("multi_replace_string_in_file", "orchestrator", root,
+                    replacements=[{"filePath": sf}, {"filePath": p(RUN, ".factory/log.md")}])[0]
 
 
 def test_payload_agent_wins(ws):
@@ -243,3 +276,22 @@ def test_calls_without_run_logged_to_workspace(ws):
     guard.log_decision(record)
     line = json.loads((root / "workspace" / "guard_log.jsonl").read_text(encoding="utf-8"))
     assert line["decision"] == "deny" and "README.md" in line["reason"]
+
+
+# --------------------------------------------------------------- apply_patch
+def _patch(root: Path, stars: str, files: list[str]) -> str:
+    body = "".join(f"{stars} Add File: {root / f}\n+x\n" for f in files)
+    return f"{stars} Begin Patch\n{body}{stars} End Patch\n"
+
+
+@pytest.mark.parametrize("stars", ["***", "**", "*"])
+@pytest.mark.parametrize("key", ["input", "patch", "patchText"])
+def test_apply_patch_run_start_files(ws, stars, key):
+    root = ws.parent.parent
+    files = [p("001-browser-calculator", ".factory/state.json"),
+             p("001-browser-calculator", ".factory/log.md"),
+             p("001-browser-calculator", ".factory/context/ba.md")]
+    ok, reason, _ = call("apply_patch", "orchestrator", root, **{key: _patch(root, stars, files)})
+    assert ok, reason
+    bad = files + [p("001-browser-calculator", "src/app.js")]
+    assert not call("apply_patch", "orchestrator", root, **{key: _patch(root, stars, bad)})[0]
