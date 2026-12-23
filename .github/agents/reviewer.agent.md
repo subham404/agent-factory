@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Read-only reviewer. Reviews src/ against docs/spec.md and docs/design.md, runs the tests itself, and returns approved or changes_needed.
-tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'harness/run_command']
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch']
 hooks:
   PreToolUse:
     - type: command
