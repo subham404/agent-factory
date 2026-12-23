@@ -227,7 +227,7 @@ flowchart TD
     tool -- file tool --> act{worker with no<br/>active delegation?}
     act -- yes --> deny6[deny: return STATUS blocked]
     act -- no --> kind{read or write?}
-    kind -- read / list / search --> rd{inside run folder<br/>or skills/?}
+    kind -- read / list / search --> rd{inside run folder or skills/?<br/>src/ only for developer,<br/>tester, reviewer}
     rd -- no --> deny4[deny]
     rd -- yes --> ok
     kind -- write / mkdir --> wr{inside WRITE_POLICY<br/>and not WRITE_EXCLUDE?}

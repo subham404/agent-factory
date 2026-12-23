@@ -114,6 +114,52 @@ def test_search_scoping(ws):
     assert not call("grep_search", "reviewer", root, query="def ")[0]
 
 
+# ------------------------------------------------------------- src/ reads
+@pytest.mark.parametrize("agent,allowed", [
+    ("ba", False), ("architect", False),
+    ("developer", True), ("tester", True), ("reviewer", True),
+])
+def test_only_developer_tester_reviewer_read_src(ws, agent, allowed):
+    write_state(ws, RUN, agent)
+    root = ws.parent.parent
+    assert call("read_file", agent, root, filePath=p(RUN, "src/app.py"))[0] is allowed
+    assert call("list_dir", agent, root, path=p(RUN, "src"))[0] is allowed
+    assert call("list_dir", agent, root, path=p(RUN, "src/sub/"))[0] is allowed
+    assert call("file_search", agent, root, query=p(RUN, "src/**/*.py"))[0] is allowed
+    # searching the whole run folder would also search src/
+    assert call("grep_search", agent, root, query="def ", includePattern=p(RUN, "**"))[0] is allowed
+    assert call("grep_search", agent, root, query="def ", includePattern=p(RUN, ""))[0] is allowed
+    assert call("Glob", agent, root, path=p(RUN, ""), pattern="**/*.py")[0] is allowed
+    assert call("Grep", agent, root, path=p(RUN, ""), pattern="def")[0] is allowed
+    # everyone may still read docs and list the run folder itself (not recursive)
+    assert call("read_file", agent, root, filePath=p(RUN, "docs/spec.md"))[0]
+    assert call("list_dir", agent, root, path=p(RUN, ""))[0]
+    assert call("file_search", agent, root, query=p(RUN, "docs/**"))[0]
+    assert call("Glob", agent, root, path=p(RUN, ""), pattern="docs/*.md")[0]
+    assert call("Grep", agent, root, path=p(RUN, "docs"), pattern="AC-")[0]
+
+
+def test_orchestrator_cannot_read_src(ws):
+    root = ws.parent.parent
+    for rid in (RUN, OTHER):
+        ok, reason, _ = call("read_file", "orchestrator", root, filePath=p(rid, "src/app.py"))
+        assert not ok and "src/" in reason
+        assert not call("list_dir", "orchestrator", root, path=p(rid, "src"))[0]
+        assert not call("file_search", "orchestrator", root, query=p(rid, "src/*"))[0]
+        assert not call("grep_search", "orchestrator", root, query="x", includePattern=p(rid, "**"))[0]
+    assert not call("file_search", "orchestrator", root, query="workspace/runs/**")[0]
+    assert not call("Grep", "orchestrator", root, path="workspace/runs", pattern="x")[0]
+    assert not call("read_file", "orchestrator", root,
+                    filePath=str(root / p(RUN, "docs/../src/app.py")))[0]
+    # its own files and the run listings stay readable
+    assert call("list_dir", "orchestrator", root, path="workspace/runs")[0]
+    assert call("list_dir", "orchestrator", root, path=p(RUN, ""))[0]
+    assert call("read_file", "orchestrator", root, filePath=p(RUN, ".factory/state.json"))[0]
+    assert call("file_search", "orchestrator", root, query=p(RUN, ".factory/reports/*.md"))[0]
+    assert call("grep_search", "orchestrator", root, query="STATUS",
+                includePattern=p(RUN, ".factory/**"))[0]
+
+
 # ------------------------------------------------------------- orchestrator
 def test_orchestrator_paths(ws):
     root = ws.parent.parent
@@ -136,8 +182,9 @@ def test_orchestrator_hook_while_worker_active(ws):
     ok, _, record = call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))
     assert ok and record["agent"] == "developer" and record["run_id"] == RUN
     assert not call("create_file", "orchestrator", root, filePath=p(RUN, ".factory/reports/02-developer.md"))[0]
-    # a call into another run is the orchestrator's own: read allowed, worker paths not
-    assert call("read_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
+    # a call into another run is the orchestrator's own: read allowed (not src/), worker paths not
+    assert call("read_file", "orchestrator", root, filePath=p(OTHER, "docs/spec.md"))[0]
+    assert not call("read_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
     assert not call("create_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
     # exception: the orchestrator clearing active_agent after runSubagent returns
     assert call("replace_string_in_file", "orchestrator", root, filePath=p(RUN, ".factory/state.json"))[0]

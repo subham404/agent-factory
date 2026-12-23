@@ -8,6 +8,9 @@ of their tool calls, this module decides whether the call stays inside the rules
   paths (WRITE_POLICY), never .factory/;
 - orchestrator: read, list and search anywhere under workspace/runs/; write only a run's
   .factory/ (not commands.log or guard_log.jsonl, which code writes); create run folders;
+- a run's src/ is read only by developer, tester and reviewer (READ_EXCLUDE): the
+  orchestrator, ba and architect may not read, list or search it, and their searches
+  must not cover a folder that contains it (a run folder or workspace/runs/ itself);
 - the built-in terminal is refused (commands go through harness/run_command, in Podman);
   Playwright browser tools are for the tester only; any other unknown tool is refused.
 
@@ -54,6 +57,13 @@ WRITE_POLICY = {
 WRITE_EXCLUDE = {
     "orchestrator": [".factory/commands.log", ".factory/guard_log.jsonl"],
     "developer": ["tests/acceptance/"],
+}
+# Run-relative paths an agent may not read, list or search, though they are inside its
+# read folders. "x/" means the folder and everything under it.
+READ_EXCLUDE = {
+    "orchestrator": ["src/"],
+    "ba": ["src/"],
+    "architect": ["src/"],
 }
 STATE_FILE = ".factory/state.json"
 GUARD_LOG = ".factory/guard_log.jsonl"
@@ -299,6 +309,45 @@ def _check_read(agent: str, rid: str | None, value: str, cwd: Path) -> None:
     target = _to_path(value, cwd)
     if not any(_rel(b, target) is not None for b in _read_bases(agent, rid)):
         raise Denied(f"path is outside your allowed folders: {value}. {_hint(agent, rid)}")
+    excluded = READ_EXCLUDE.get(agent)
+    run = _run_of(target)
+    if excluded and run:
+        rel = _rel(runs_dir() / run, target)
+        d = rel.rstrip("/") + "/"
+        if any(d.startswith(x) if x.endswith("/") else rel == x for x in excluded):
+            raise Denied(f"{agent} may not read {excluded} (only developer, tester and "
+                         f"reviewer read the code): {value}")
+
+
+def _check_search_base(agent: str, base: Path, what: str) -> None:
+    """A search by an agent with READ_EXCLUDE must not start above an excluded folder,
+    or its results would include it: deny a search base that is workspace/runs/ (or
+    above it), a run folder itself, or a folder that contains an excluded path."""
+    excluded = READ_EXCLUDE.get(agent)
+    if not excluded:
+        return
+    runs = runs_dir()
+    run = _run_of(base)
+    if run is None:
+        reaches = base == runs or base in runs.parents
+    else:
+        rel = _rel(runs / run, base)
+        d = "" if rel == "." else rel.rstrip("/") + "/"
+        reaches = any(x.startswith(d) for x in excluded)
+    if reaches:
+        raise Denied(f"{what} would also search {excluded}, which {agent} may not read; "
+                     f"search a narrower folder (for example workspace/runs/<run-id>/docs/) "
+                     f"or read files by exact path")
+
+
+def _fixed_prefix(pattern: str) -> str:
+    """The folder part of a glob before its first wildcard ('' if it starts with one)."""
+    pat = pattern.strip().replace("\\", "/")
+    m = GLOB_CHARS.search(pat)
+    if not m:
+        return pat
+    head = pat[:m.start()]
+    return head[:head.rfind("/") + 1]
 
 
 def _scoped_glob(agent: str, rid: str | None, pattern, cwd: Path, what: str) -> None:
@@ -314,6 +363,7 @@ def _scoped_glob(agent: str, rid: str | None, pattern, cwd: Path, what: str) -> 
     if not fixed.strip("/"):
         raise Denied(f"{what} '{pattern}' is not limited to your folder. {_hint(agent, rid)}")
     _check_read(agent, rid, fixed, cwd)
+    _check_search_base(agent, _to_path(fixed, cwd), what)
 
 
 def _relative_pattern(pattern, what: str) -> None:
@@ -399,6 +449,8 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
                 raise Denied(f"the search path must be inside your folder. {_hint(agent, rid)}")
             _check_read(agent, rid, args["path"], cwd)
             _relative_pattern(args.get("pattern"), "the search pattern")
+            _check_search_base(agent, _to_path(args["path"], cwd) / _fixed_prefix(
+                str(args.get("pattern") or "")), "the search")
         else:                                        # VS Code file_search(query)
             _scoped_glob(agent, rid, args.get("query"), cwd, "the file search query")
         return
@@ -406,6 +458,8 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
         if args.get("path"):                         # Claude-style Grep(path, glob)
             _check_read(agent, rid, args["path"], cwd)
             _relative_pattern(args.get("glob"), "the search glob")
+            _check_search_base(agent, _to_path(args["path"], cwd) / _fixed_prefix(
+                str(args.get("glob") or "")), "the search")
         else:                                        # VS Code grep_search(includePattern)
             _scoped_glob(agent, rid, args.get("includePattern"), cwd,
                          "the search includePattern")
