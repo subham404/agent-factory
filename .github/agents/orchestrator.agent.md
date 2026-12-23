@@ -129,6 +129,7 @@ Each worker starts with none of this conversation. Its brief contains only:
 - the input paths it must read: `docs/spec.md`, `docs/design.md` (if it exists), and, for the developer, tester and reviewer only, the code and test folders (ba and architect may not read `src/`);
 - the skill paths that fit the goal, which the worker may read: `skills/python-cli-basics/SKILL.md` (Python command-line apps) and `skills/frontend-basics/SKILL.md` (browser pages: HTML, CSS, JavaScript, Playwright);
 - for a revision: each finding with `path:line` and the expected fix, and the paths of earlier reports in `.factory/reports/`;
+- for the reviewer, always: the paths of the latest developer report and of the tester report on that same developer attempt (for example `.factory/reports/05-developer.md` and `.factory/reports/06-tester.md`). The reviewer runs no commands; these reports are its test results;
 - for a `needs_input` follow-up: the worker's questions and the user's answers, word for word.
 
 Never paste file contents or your own summary of a spec, design or code into a brief. The worker reads the sources itself.

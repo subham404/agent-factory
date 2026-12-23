@@ -44,7 +44,6 @@ flowchart LR
         code["src/  tests/<br/>tests/acceptance/"]
     end
 
-    pw["Playwright MCP<br/>(host browser)"]
 
     user -- goal --> orch
     orch -- brief of paths --> workers
@@ -54,11 +53,11 @@ flowchart LR
     workers -- file tools --> hg
     guard -- allow --> fs
     guard -. log .-> factory
-    dev & tst & rev -- harness/run_command --> srv
+    dev & tst -- harness/run_command --> srv
+    rev -. reads test results<br/>in reports .-> factory
     sbx -- podman run --> ctr
     ctr <--> code
     sbx -. append .-> factory
-    tst -. page checks .-> pw
 ```
 
 ## 2. Code: modules and functions (class diagram)
@@ -219,10 +218,11 @@ flowchart TD
     known -- no --> deny0[deny: hook misconfigured]
     known -- yes --> who[identify: orchestrator, or the worker<br/>named as active_agent in state.json]
     who --> tool{tool kind}
-    tool -- runSubagent / todo / harness/run_command --> ok
-    tool -- playwright --> pw{agent is tester?}
-    pw -- no --> deny3[deny]
-    pw -- yes --> ok
+    tool -- runSubagent / todo --> ok
+    tool -- harness/run_command --> cmd{developer<br/>or tester?}
+    cmd -- yes --> ok
+    cmd -- no --> deny7[deny: reviewer and others<br/>run no commands]
+    tool -- playwright / browser --> deny3[deny: browser tests run in the container]
     tool -- terminal --> deny1[deny: use harness/run_command]
     tool -- file tool --> act{worker with no<br/>active delegation?}
     act -- yes --> deny6[deny: return STATUS blocked]
@@ -235,5 +235,5 @@ flowchart TD
     wr -- yes --> ok[allow]
     tool -- anything else --> deny2[deny: fail closed]
     ok --> log[(guard_log.jsonl)]
-    deny0 & deny1 & deny2 & deny3 & deny4 & deny5 & deny6 --> log
+    deny0 & deny1 & deny2 & deny3 & deny4 & deny5 & deny6 & deny7 --> log
 ```

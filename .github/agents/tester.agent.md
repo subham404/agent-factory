@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Tester. Checks every AC-n row of docs/spec.md by running it, adds acceptance checks under tests/acceptance/, and returns passed or failed.
-tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'harness/run_command', 'playwright/browser_navigate', 'playwright/browser_snapshot', 'playwright/browser_click', 'playwright/browser_type', 'playwright/browser_fill_form', 'playwright/browser_press_key', 'playwright/browser_select_option', 'playwright/browser_hover', 'playwright/browser_wait_for', 'playwright/browser_take_screenshot', 'playwright/browser_console_messages', 'playwright/browser_resize', 'playwright/browser_close']
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'harness/run_command']
 hooks:
   PreToolUse:
     - type: command
@@ -22,9 +22,7 @@ Commands: run them only with `harness/run_command`: `run_id` is the run id, `com
 1. Read `docs/spec.md`, `docs/design.md` (if it exists), the code under `src/`, the tests under `tests/` and the skill files named in your brief.
 2. Run the developer's whole test suite yourself. A claim in a report that tests pass is not proof.
 3. Check every `AC-n` row by running it, as its "How to check" column says. Where no existing test covers a row, add an acceptance check under `tests/acceptance/` (named after the row) and run it.
-4. Browser checks only when the goal has pages:
-   - Prefer Playwright tests in the container (`npx playwright test tests/acceptance/ --project=chromium` or `python -m pytest -q tests/acceptance/ --browser chromium`), serving the page from the run folder in the same command, for example `["sh", "-c", "python -m http.server 8000 -d src >/dev/null 2>&1 & sleep 1; npx playwright test tests/acceptance/"]`.
-   - Use the `playwright/*` browser tools only for interactive checks a test cannot express. They run on the host, not in the container: open the page by its absolute `file://` path inside the run folder, never an internet URL. Close the browser when done.
+4. Browser checks only when the goal has pages. Write them as Playwright tests under `tests/acceptance/` and run them in the container with `harness/run_command` (headless Chromium, offline), serving the page from the run folder in the same command, for example `["sh", "-c", "python -m http.server 8000 -d src >/dev/null 2>&1 & sleep 1; npx playwright test tests/acceptance/ --project=chromium"]` or `... & sleep 1; python -m pytest -q tests/acceptance/ --browser chromium`. There is no interactive browser: anything you want to look at (text, console errors, a screenshot) must be captured by the test, for example `page.screenshot(path="tests/acceptance/screenshots/<name>.png")`.
 5. `RESULT: passed` only if every `AC-n` row passed and the whole suite passed in commands you ran in this attempt. Otherwise `RESULT: failed`, with one finding per failing row: `<severity> <path:line> AC-n <what failed> -> <expected fix>`.
 
 End your reply with this block and nothing after it (omit lines that are not for your role):

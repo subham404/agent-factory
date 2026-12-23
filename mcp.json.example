@@ -15,11 +15,6 @@
         "HARNESS_PODMAN_PIDS": "512",
         "HARNESS_PODMAN_SHM": "1g"
       }
-    },
-    "playwright": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["@playwright/mcp@latest"]
     }
   }
 }

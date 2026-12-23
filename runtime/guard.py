@@ -11,8 +11,10 @@ of their tool calls, this module decides whether the call stays inside the rules
 - a run's src/ is read only by developer, tester and reviewer (READ_EXCLUDE): the
   orchestrator, ba and architect may not read, list or search it, and their searches
   must not cover a folder that contains it (a run folder or workspace/runs/ itself);
-- the built-in terminal is refused (commands go through harness/run_command, in Podman);
-  Playwright browser tools are for the tester only; any other unknown tool is refused.
+- harness/run_command is for the developer and tester only (the reviewer reads the test
+  results in their reports); the built-in terminal is refused for everyone;
+  browser tools on the host (Playwright MCP) are refused for every agent, since browser
+  tests run in the container; any other unknown tool is refused.
 
 Which run and which worker: every run's .factory/state.json is an array of snapshots
 kept by the orchestrator. The last snapshot's "active_agent" names the worker the
@@ -93,6 +95,7 @@ TERMINAL_TOOLS = {"runinterminal", "bash", "powershell", "shell", "getterminalou
                   "terminallastcommand", "terminalselection", "runtask", "createandruntask",
                   "runcommands", "execute"}
 COMMAND_TOOL = "runcommand"   # harness/run_command; note: "runcommands" is the terminal
+COMMAND_AGENTS = ("developer", "tester")   # the only agents that run commands
 PASS_TOOLS = {"runsubagent", "task", "agent", "managetodolist", "todowrite", "think"}
 
 PATH_KEYS = {"filePath", "file_path", "path", "dirPath", "dir_path", "directory",
@@ -424,11 +427,14 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
     if k in PASS_TOOLS:
         return
     if "harness" in low or k == COMMAND_TOOL:
-        return
-    if "playwright" in low or k.startswith("browser"):
-        if agent == "tester":
+        if agent in COMMAND_AGENTS:
             return
-        raise Denied("Playwright browser tools are for the tester only")
+        raise Denied(f"{agent} may not run commands: only {', '.join(COMMAND_AGENTS)} use "
+                     "harness/run_command (the reviewer reads the test results in the "
+                     "developer's and tester's reports)")
+    if "playwright" in low or k.startswith("browser"):
+        raise Denied("browser tools on the host are not used: write Playwright tests and run "
+                     "them in the container with harness/run_command")
     if k in TERMINAL_TOOLS:
         raise Denied("the built-in terminal is not available to factory agents; "
                      "use harness/run_command (runs in Podman inside the run folder)")
@@ -476,8 +482,8 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
             _check_write(agent, rid, p, cwd, mkdir=k in MKDIR_TOOLS)
         return
     raise Denied(f"tool '{tool}' is not allowed for factory agents (the guard only allows "
-                 "file read, list, search and edit tools it can check, harness/run_command "
-                 "and, for the tester, Playwright)")
+                 "file read, list, search and edit tools it can check, and "
+                 "harness/run_command)")
 
 
 def decide(payload: dict, hook_agent: str) -> tuple[bool, str, dict]:

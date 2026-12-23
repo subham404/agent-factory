@@ -250,11 +250,25 @@ def test_tool_classes(ws):
     assert not call("run_in_terminal", "tester", root, command="ls")[0]
     assert call("mcp_harness_run_command", "tester", root, run_id=RUN, command=["ls"])[0]
     assert call("run_command", "tester", root, run_id=RUN, command=["ls"])[0]
-    assert call("mcp_playwright_browser_navigate", "tester", root, url="file:///x")[0]
     assert call("runSubagent", "orchestrator", root, prompt="x")[0]
     assert not call("fetch_webpage", "tester", root, urls=["https://example.com"])[0]
+    # host browser tools (Playwright MCP) are refused for everyone, the tester included
+    ok, reason, _ = call("mcp_playwright_browser_navigate", "tester", root, url="file:///x")
+    assert not ok and "container" in reason
+    assert not call("playwright/browser_snapshot", "tester", root)[0]
     write_state(ws, RUN, "developer")
     assert not call("mcp_playwright_browser_navigate", "developer", root, url="file:///x")[0]
+    assert call("harness/run_command", "developer", root, run_id=RUN, command=["ls"])[0]
+
+
+@pytest.mark.parametrize("agent", ["reviewer", "ba", "architect", "orchestrator"])
+def test_only_developer_and_tester_run_commands(ws, agent):
+    if agent != "orchestrator":
+        write_state(ws, RUN, agent)
+    root = ws.parent.parent
+    for tool in ("harness/run_command", "mcp_harness_run_command", "run_command"):
+        ok, reason, _ = call(tool, agent, root, run_id=RUN, command=["python", "-m", "pytest"])
+        assert not ok and "may not run commands" in reason, tool
 
 
 def test_bad_hook_agent(ws):

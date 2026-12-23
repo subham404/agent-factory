@@ -17,6 +17,6 @@ In default chat or any other agent, do not create or change runs under `workspac
 | architect | Modules, interfaces, data, test plan, `AC-n` coverage | `docs/design.md` |
 | developer | Tests first from `AC-n`, then the code; runs the tests | `src/`, `tests/` |
 | tester | Checks every `AC-n` by running it | `tests/acceptance/` |
-| reviewer | Read-only review; runs the tests itself | nothing |
+| reviewer | Read-only review; reads the test results in the developer's and tester's reports, runs nothing | nothing |
 
 Pipeline: ba -> architect -> developer -> tester -> reviewer, then a gate: `shipped`, `shipped_with_waiver` or `blocked`. See `.github/agents/orchestrator.agent.md` for the full flow.

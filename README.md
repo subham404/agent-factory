@@ -26,13 +26,13 @@ IntelliJ/VS Code Copilot Chat -> orchestrator -> ba -> architect -> developer ->
   | architect | `docs/design.md` | Modules, interfaces, data, where tests go, `AC-n` coverage |
   | developer | `src/`, `tests/` | Tests first from `AC-n`, then the smallest code that passes; runs them |
   | tester | `tests/acceptance/` | Checks every `AC-n` by running it; browser checks only for pages |
-  | reviewer | nothing | Reviews against spec and design; runs the tests itself |
+  | reviewer | nothing | Reviews against spec and design; runs nothing, reads the test results in the developer's and tester's reports |
 
 - **Code, part 1: the command tool.** `mcp_server.py` has one tool, `run_command(run_id, command, cwd=".", timeout_s=300)`, backed by `runtime/sandbox.py`. It checks the run id (`^\d{3}-[a-z0-9-]+$`) and that the folder exists, keeps `cwd` inside the run folder, and passes the argument list to `podman run` unchanged (never a host shell). It returns `exit_code`, `stdout`, `stderr` (last 20 000 characters each) and `timed_out`, and appends one line per call to `.factory/commands.log`.
 - **Code, part 2: the guard hook.** Each agent file declares a `PreToolUse` hook (`.github/hooks/harness_guard.py --agent NAME` -> `runtime/guard.py`). It runs only for the six factory agents, never for default chat. Before every tool call it checks:
   - workers read, list and search only in their run folder (and read `skills/`), and write only their own paths (table above), never `.factory/`;
   - the orchestrator reads only under `workspace/runs/`, writes only a run's `.factory/` (not `commands.log` or `guard_log.jsonl`) and creates run folders;
-  - the built-in terminal is refused, Playwright tools are for the tester only, and unknown tools are refused (fail closed; a crash in the guard also denies).
+  - `harness/run_command` is for the developer and tester only, the built-in terminal and host browser tools (Playwright MCP) are refused, and unknown tools are refused (fail closed; a crash in the guard also denies).
 
   The guard knows which worker is running from `active_agent` in the last snapshot of each run's `state.json`: the orchestrator sets it just before `runSubagent` and clears it right after. A worker that no run names as `active_agent` is refused. If the orchestrator's hook fires for a call into a run where a worker is active, the call counts as that worker's (except writes to that run's `state.json`, so the orchestrator can clear `active_agent`); calls into other runs count as the orchestrator's, so a leftover `active_agent` in an old run never blocks a new one. Every decision is appended to `.factory/guard_log.jsonl`; calls that do not belong to a run with a `.factory/` folder yet (for example while the orchestrator creates the run) go to `workspace/guard_log.jsonl`. If an agent reports a refusal without a reason, look there: Copilot clients differ in whether they show the hook's reason to the model.
 - Shared rules are in `.github/copilot-instructions.md`; skills (`skills/python-cli-basics`, `skills/frontend-basics`) are named in briefs and read by the workers.
@@ -50,8 +50,8 @@ IntelliJ/VS Code Copilot Chat -> orchestrator -> ba -> architect -> developer ->
    ```
 
    The tool never pulls or builds images. If the image is missing it says so and gives this command.
-4. **Enable the MCP servers in IntelliJ:** Settings > Tools > GitHub Copilot > Model Context Protocol (MCP) > Configure. Paste `mcp.json.example`, replacing `/ABSOLUTE/PATH/TO/` with this folder's absolute path. It defines `harness` (`python mcp_server.py` with the `HARNESS_PODMAN_*` variables) and `playwright` (`npx @playwright/mcp@latest`, for the tester's browser checks). If the plugin expects a different top-level key (for example `mcpServers`), rename `servers` to match.
-5. Restart the MCP servers or the chat. In the Copilot Chat tools picker you should see `harness/run_command` and the `playwright/browser_*` tools. Turn on `runSubagent`. Keep the built-in terminal and web tools **off**.
+4. **Enable the MCP servers in IntelliJ:** Settings > Tools > GitHub Copilot > Model Context Protocol (MCP) > Configure. Paste `mcp.json.example`, replacing `/ABSOLUTE/PATH/TO/` with this folder's absolute path. It defines one server, `harness` (`python mcp_server.py` with the `HARNESS_PODMAN_*` variables). There is no Playwright MCP server: browser tests are Playwright tests that run in the container. If the plugin expects a different top-level key (for example `mcpServers`), rename `servers` to match.
+5. Restart the MCP servers or the chat. In the Copilot Chat tools picker you should see `harness/run_command`. Turn on `runSubagent`. Keep the built-in terminal and web tools **off**.
 
 Settings (environment of the `harness` server):
 
@@ -98,10 +98,10 @@ Containers run rootless with `--userns=keep-id` (files they write are owned by y
 - The hook runs `py` on Windows and `python3` elsewhere, as set in each agent's frontmatter.
 - `state.json` is appended to by the orchestrator with the built-in edit tool. It reads the file back after every append and checks that earlier snapshots are unchanged, but nothing stops a model from writing a wrong value or editing history. The file grows by one snapshot (about 30 lines) per change, so long runs make it longer to read.
 - A running worker cannot be stopped from outside except with the stop button. Setting `interrupt_requested` takes effect only before the next delegation.
-- The container is the hard boundary for commands: no network by default, no capabilities, resource limits, and only the run folder mounted. The Playwright MCP browser runs on the host, outside the container.
+- The container is the hard boundary for commands: no network by default, no capabilities, resource limits, and only the run folder mounted. Browser tests run there too (Playwright with headless Chromium), so page code never runs on the host or with network access.
 - Agent names, approvers and reports are self-declared; the factory cannot authenticate them.
 - `workspace/` is gitignored, and Copilot's file and text search may skip ignored files. The agents are told to use `listDirectory` and `readFile` with exact paths.
-- Copilot frontmatter support (`agents:`, `harness/...` and `playwright/...` tool names) varies by plugin version. If a tool name is rejected, open the tools picker and use the name it shows.
+- Copilot frontmatter support (`agents:` and `harness/...` tool names) varies by plugin version. If a tool name is rejected, open the tools picker and use the name it shows.
 
 ## Tests
 
