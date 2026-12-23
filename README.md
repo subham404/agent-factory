@@ -1,75 +1,97 @@
-# Copilot Harness
+# Agent Factory
 
-Use GitHub Copilot Chat in IntelliJ as the agent harness, with only your own tools, agents and skills. Copilot is the model; this repo supplies the tools (MCP server), run state, per-agent context, run gates and interrupt/goal-update support.
+Use GitHub Copilot Chat in IntelliJ as an agent factory. Copilot is the model, the agents are prompts in `.github/agents/`, and each run is a folder in this repo. The only code is one MCP tool that runs commands in a Podman container.
+
+## How it works
 
 ```
-IntelliJ Copilot Chat -> orchestrator agent -> ba / architect / developer / reviewer / tester
-                              |  (runSubagent)
-                              v
-                  MCP server "harness" (mcp_server.py)
-                              v
-        runtime/state.py   runtime/context.py   runtime/workspace.py
-        runs/<id>/state.json, run_log.md, context/<agent>.json     workspace/runs/<id>/
+IntelliJ Copilot Chat -> orchestrator -> ba -> architect -> developer -> tester -> reviewer -> gate
+                            |  runSubagent, one worker at a time
+                            v
+         workspace/runs/<run-id>/        (built-in read, search and edit tools)
+           .factory/state.json, log.md, reports/   orchestrator only
+           docs/  src/  tests/                     workers
+                            |
+         harness/run_command (mcp_server.py -> runtime/sandbox.py)
+                            v
+         podman run --rm --network=none ... -v <run folder>:/work harness-runner:latest <command>
 ```
+
+- The **orchestrator** creates the run folder and keeps the run state in `.factory/state.json` (status, goal and goal history, attempts per agent, last step, gate). It appends one line per step to `.factory/log.md` and saves each worker's full report in `.factory/reports/NN-<agent>.md`. It never writes specs, code, reviews or tests, and has no command tool.
+- The **workers** get a brief made of paths (run folder, goal version, `docs/spec.md`, `docs/design.md`, findings with `path:line`). They read the sources themselves, write only their own paths, and end with a fixed report block (`STATUS`, `VERDICT`, `RESULT`, `FILES`, `COMMANDS`, `FINDINGS`, `QUESTIONS`).
+
+  | Agent | May write | Job |
+  |---|---|---|
+  | ba | `docs/spec.md` | Problem, numbered behaviors, assumptions, out of scope, `AC-n` acceptance table |
+  | architect | `docs/design.md` | Modules, interfaces, data, where tests go, `AC-n` coverage |
+  | developer | `src/`, `tests/` | Tests first from `AC-n`, then the smallest code that passes; runs them |
+  | tester | `tests/acceptance/` | Checks every `AC-n` by running it; browser checks only for pages |
+  | reviewer | nothing | Reviews against spec and design; runs the tests itself |
+
+- **The only code** is `mcp_server.py` with one tool, `run_command(run_id, command, cwd=".", timeout_s=300)`, backed by `runtime/sandbox.py`. It checks the run id (`^\d{3}-[a-z0-9-]+$`) and that the folder exists, keeps `cwd` inside the run folder, and passes the argument list to `podman run` unchanged (never a host shell). It returns `exit_code`, `stdout`, `stderr` (last 20 000 characters each) and `timed_out`, and appends one line per call to `.factory/commands.log`.
+- Shared rules are in `.github/copilot-instructions.md`; skills (`skills/python-cli-basics`, `skills/frontend-basics`) are named in briefs and read by the workers.
 
 ## Setup
 
-1. `pip install -r requirements.txt` (Python 3.10+).
-2. Docker is needed only for `ws_run_command`. Build the sandbox image (Python slim + Node/npx + headless Chromium): `docker build -t harness-runner:latest docker/`. The MCP configs set `HARNESS_DOCKER_IMAGE` to it; without that variable the plain `python:3.12-slim` image is used and browser tests will not run. Container limits can be tuned with `HARNESS_DOCKER_MEMORY`, `HARNESS_DOCKER_PIDS` and `HARNESS_DOCKER_SHM`. On Linux, make `workspace/runs/` writable by UID 65534 (`mkdir -p workspace/runs && chmod -R a+rwX workspace/runs`); new run folders must stay writable too, for example with a default ACL.
-3. Open this folder as the project in IntelliJ and update the GitHub Copilot plugin.
+1. **Python 3.10+** for the command tool only: `pip install -r requirements.txt`.
+2. **Podman.** Install it from podman.io (Podman Desktop or the CLI).
+   - Windows and macOS: Podman runs in a VM. Run `podman machine init` once, then `podman machine start` (again after each reboot). On Windows the default WSL machine sees your drives at `/mnt/c/...`; the tool converts the run folder path for you. On macOS your home folder is shared with the VM by default; keep the repo under it.
+   - Linux: rootless Podman works as is.
+3. **Build the sandbox image** (Python 3.12 slim, Node and npx, headless Chromium with Playwright for Python and Node):
 
-## Enable the MCP server in IntelliJ
+   ```
+   podman build -t harness-runner:latest -f container/Containerfile container/
+   ```
 
-1. Open Settings > Tools > GitHub Copilot and find the MCP server configuration (Model Context Protocol, Configure).
-2. Paste the contents of `mcp.json.example`, replacing `/ABSOLUTE/PATH/TO/` with this folder's absolute path. If the plugin expects a different top-level key (for example `mcpServers`), rename `servers` to match.
-3. Restart the MCP server or the chat. In the Copilot Chat tools icon you should see the `harness` tools (`run_start`, `run_get_state`, ...).
-4. In the tools list, turn on `runSubagent`. The agent files list the built-in file tools each agent may use (`read/readFile`, `search/listDirectory`, `search/fileSearch`, `search/textSearch`, `edit/editFiles`, `edit/createFile`, `edit/createDirectory`); keep the built-in terminal and web tools off.
+   The tool never pulls or builds images. If the image is missing it says so and gives this command.
+4. **Enable the MCP servers in IntelliJ:** Settings > Tools > GitHub Copilot > Model Context Protocol (MCP) > Configure. Paste `mcp.json.example`, replacing `/ABSOLUTE/PATH/TO/` with this folder's absolute path. It defines `harness` (`python mcp_server.py` with the `HARNESS_PODMAN_*` variables) and `playwright` (`npx @playwright/mcp@latest`, for the tester's browser checks). If the plugin expects a different top-level key (for example `mcpServers`), rename `servers` to match.
+5. Restart the MCP servers or the chat. In the Copilot Chat tools picker you should see `harness/run_command` and the `playwright/browser_*` tools. Turn on `runSubagent`. Keep the built-in terminal and web tools **off**.
+
+Settings (environment of the `harness` server):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HARNESS_PODMAN_BIN` | `podman` | Path to the Podman binary |
+| `HARNESS_PODMAN_IMAGE` | `harness-runner:latest` | Image to run |
+| `HARNESS_PODMAN_NETWORK` | `none` | `--network`; see below |
+| `HARNESS_PODMAN_MEMORY` | `2g` | `--memory` |
+| `HARNESS_PODMAN_PIDS` | `512` | `--pids-limit` |
+| `HARNESS_PODMAN_SHM` | `1g` | `--shm-size` (Chromium needs a large `/dev/shm`) |
+| `HARNESS_WORKSPACE` | `./workspace` | Folder that holds `runs/` |
+
+Containers run rootless with `--userns=keep-id` (files they write are owned by you), `--cap-drop=ALL`, `--security-opt=no-new-privileges`, and the run folder mounted at `/work` with `:Z`. With the default `--network=none`, nothing can be installed during a run: use the tools in the image, or add them to the Containerfile and rebuild. For a run that really needs the network, set `HARNESS_PODMAN_NETWORK=slirp4netns` (or `pasta`) and restart the MCP server.
 
 ## Run a goal
 
-1. Open Copilot Chat, switch to agent mode and pick **orchestrator** from the agent dropdown (agents live in `.github/agents/`; reopen the chat if they are missing).
-2. Send: `Build a CLI to-do app with add, list and done commands.`
-3. Watch it delegate in order. Follow progress in `runs/<id>/run_log.md` or `python cli.py log`.
-4. The run's files (`docs/`, `src/`, `tests/`) are in `workspace/runs/<id>/`. Each run starts with an empty workspace. To build on an earlier run instead, say so in chat ("continue run run-..."), and the orchestrator passes `from_run` to `run_start`, which copies that run's files first; from the CLI use `python cli.py start "goal" --from-run <run_id>`.
+1. Open Copilot Chat in agent mode and pick **orchestrator** in the agent dropdown (reopen the chat if it is missing).
+2. Send a goal, for example: `Build a CLI to-do app with add, list and done commands.`
+3. The orchestrator creates `workspace/runs/<NNN-slug>/` (for example `003-todo-cli`) and delegates one agent at a time. Follow `.factory/log.md`; full reports are in `.factory/reports/`, commands in `.factory/commands.log`.
+4. The result is in the run folder: `docs/`, `src/`, `tests/`.
 
-## Interrupt and update the goal
+**Continue a run:** say `continue run 003-todo-cli`. The orchestrator reads `state.json`, `log.md` and the reports and resumes after the last finished step. It never starts a second run for a goal being continued.
 
-Before each delegation, the orchestrator checks the run status with `run_get_state`; if it is `interrupt_requested`, it cancels open hand-offs, changes the status to `paused`, and stops. The orchestrator drives the hand-offs: `context_init` opens one and returns an `invocation_id`, `run_get_state` lists open hand-offs and marks stale ones, and `handoff_cancel` closes them. Workers pass the `invocation_id` on every write, command and log. After an interrupt or goal change, the server refuses a running worker's next write or command with `CANCELLED`; it stops and returns `cancelled`. Reads are not checked, so a cancelled agent may finish a read before it stops. `runtime/state.py` only stores the run; the hand-off rules live in `runtime/handoff.py`.
+**Interrupt:** press Copilot's stop button. Or set `"status": "interrupt_requested"` in `.factory/state.json`: the orchestrator sees it before its next delegation, sets `paused` and stops. To resume a paused run, set `"status": "running"` and say `continue run <id>`.
 
-1. **Interrupt:** stop the chat (Copilot's stop button, Esc in Claude Code), or run `python cli.py interrupt --reason "scope changed"`. The running agent is refused at its next write or command; the orchestrator sees `interrupt_requested` in its next `run_get_state`, cancels open hand-offs, and sets the status to `paused`.
-2. **Update goal:** stop the chat if it is running, then tell the orchestrator what changed ("also add a TypeScript file for the browser script"). It calls `goal_update`, which keeps the old goal in `goal_history` and applies the new one at once, then cancels the stale hand-off with `handoff_cancel` (its attempt is given back) and replans from ba and runs every agent again for the new goal. You can also run `python cli.py update-goal "New goal text" --reason "why"`: the running agent is stopped at its next write, and the orchestrator cancels its hand-off and replans at its next `run_get_state`.
-3. **Manual approval (optional):** set `"auto_approve_goal_updates": false` in `harness.config.json`. Then a goal change waits in `awaiting_approval` until you run `python cli.py resume --approver yourname` and send "continue" in chat.
-4. **Plain resume after an interrupt** (no goal change): `python cli.py resume --approver yourname`, then send "continue" in chat.
+**Update the goal:** tell the orchestrator what changed ("also add --json to list"). It records the new goal in `goal_history`, raises `goal_version`, and replans from ba; results for older goal versions are stale. With `"auto_approve_goal_updates": false` in `state.json` it waits in `awaiting_approval` until you say `approved, continue`.
 
-## Run gates
+**Attempts:** each agent can be delegated at most `max_agent_attempts` times per run (3, which you may lower in `state.json`, never raise), across goal versions. The attempt is recorded before each delegation and never refunded. The developer gets one build and at most two fix rounds. Every fix goes through developer -> tester -> reviewer again.
 
-The orchestrator ends every run with `shipped`, `blocked` or `shipped_with_waiver`, stored with reason and approver. Both shipping decisions require outcomes from reviewer and tester, plus the agents listed in `harness.config.json` (`shipped_requires`), for the current goal after the latest developer delegation. `shipped` requires the reviewer to report `approved` and the tester to report `passed`; a waiver can accept `changes_needed` and `failed` respectively but needs a reason and an explicitly named human approver. If required agents cannot complete their work, the run must be blocked. A run cannot become `done` without a gate.
+**Gate:** every run ends with exactly one decision in `state.json` (`gate` and `status`), logged:
 
-Each agent may be delegated at most three times per run, across tasks and goal updates. `max_agent_attempts` can be set to a lower value in `harness.config.json`. Each successful `context_init` reserves an attempt before delegation. A hand-off the orchestrator cancels after a goal change or interrupt gets its attempt back; hand-offs that finish or fail, or that are cancelled for any other reason, keep theirs. The orchestrator must call it immediately before every `runSubagent` call and must not delegate if it fails.
+- `shipped`: the tester passed and then the reviewer approved, both on the latest developer attempt for the current goal version.
+- `shipped_with_waiver`: the tester failed or the reviewer asked for changes, and you accepted it in chat, naming yourself as approver and giving a reason.
+- `blocked`: an agent could not finish or ran out of attempts, or no waiver was given.
 
-## File access guard (Copilot hook)
+## Limits
 
-Harness agents read, search and write files with Copilot's built-in file tools (read, list, file/text search, edit), only as listed in their agent file. A `PreToolUse` hook declared in each harness agent's frontmatter (`.github/agents/*.agent.md` -> `.github/hooks/harness_guard.py --agent NAME` -> `runtime/guard.py`) checks every call of those agents only; default chat and other agents are not affected: reads and searches must stay inside `workspace/runs/<run_id>/`, writes must also match the agent's path in `WRITE_POLICY` and need a live hand-off, the built-in terminal is refused (use `ws_run_command`), and unknown tools are refused. Decisions are logged to `runs/<run_id>/guard_log.jsonl`.
-
-- Hooks are documented for Copilot in VS Code and the Copilot CLI. Check that your IntelliJ Copilot plugin runs `.github/hooks/` hooks before relying on it there; if it does not, file access is unguarded.
-- Hooks are a preview feature in VS Code. The workspace folder must be trusted, and the `chat.useHooks` setting must not be `false`, or the hook does not run and file access is unguarded.
-- Agent-scoped hooks must also fire when an agent runs as a subagent through `runSubagent`. After a first run, check that `runs/<run_id>/guard_log.jsonl` has entries for the workers; if it is empty, the hooks are not running in your Copilot version.
-- The guard takes the calling agent from the hook payload when Copilot names a harness agent there, otherwise from the hook's `--agent`. When the orchestrator's hook fires while one worker hand-off is open, the call is treated as that worker's. If a worker crashed, cancel its hand-off: `python cli.py cancel-handoff --reason "..."`.
-- Built-in tool names in hook payloads can change between Copilot versions. Unknown tools are refused; check `runs/<run_id>/guard_log.jsonl` for the names Copilot sends and add them to the sets in `runtime/guard.py`.
-- The hook runs `py` on Windows (`windows:`) and `python3` elsewhere (`command:`), as set in each agent's frontmatter.
-
-## Swap in your existing tools
-
-`runtime/workspace.py` holds the per-run folders, the write policy and the Docker command tool. Replace those functions with your own (keep the names), or add new `@tool` functions in `mcp_server.py` and list them in the agent files' `tools`.
-
-## Limits to know
-
-- `AGENTS.md.off` and `copilot-instructions.md.off` are advisory. The tools lists, disabling built-in tools, and Python checks in the MCP server provide safeguards (write paths, attempt limit, gate rules).
-- The `agent` argument on `ws_run_command` is self-declared by the calling agent, and the hook guard identifies the agent from the payload or the open hand-off, so the write policy stops mistakes, not a deliberately misbehaving model.
-- Delegation and human approval are cooperative: `runSubagent` is controlled by Copilot, not the MCP server, and agent names and approver identities are self-declared. The harness cannot authenticate a caller or prevent a direct `runSubagent` call that skips `context_init`.
-- Copilot IDE frontmatter support (`agents:`, `harness/<tool>` names) varies by plugin version. If a tool name is rejected, open the tools picker and use the name it shows.
-- No persistent memory exists beyond a run's files.
+- Write paths, attempt limits, gates and interrupts are followed by the agents and checked by the orchestrator (it checks each worker's `FILES:` line against its allowed paths), but **no code enforces them**. A worker could write outside its paths with the built-in edit tools; the orchestrator would only notice afterwards.
+- `state.json` is a file the orchestrator rewrites. It reads the file back after every write and stops if it is invalid, but nothing stops a model from writing a wrong value.
+- A running worker cannot be stopped from outside except with the stop button. Setting `interrupt_requested` takes effect only before the next delegation.
+- The container is the only hard boundary, and only for commands: no network by default, no capabilities, resource limits, and only the run folder mounted. The Playwright MCP browser runs on the host, outside the container.
+- Agent names, approvers and reports are self-declared; the factory cannot authenticate them.
+- `workspace/` is gitignored, and Copilot's file and text search may skip ignored files. The agents are told to use `listDirectory` and `readFile` with exact paths.
+- Copilot frontmatter support (`agents:`, `harness/...` and `playwright/...` tool names) varies by plugin version. If a tool name is rejected, open the tools picker and use the name it shows.
 
 ## Tests
 
-`python -m pytest -q`
+`python -m pytest -q` covers the command tool with a mocked `subprocess`. The test marked `podman` runs `python -c "print(1)"` in a real container and is skipped when Podman or the image is not available.

@@ -1,13 +1,14 @@
-# Sandbox image for ws_run_command (developer and tester agents).
-# Python slim base + Node.js (npx) + headless Chromium via Playwright.
+# Sandbox image for the harness run_command tool (developer, tester, reviewer).
+# Python 3.12 slim + Node.js (node, npm, npx) + headless Chromium via Playwright.
 #
-# Everything is installed at build time: containers run with --network none,
-# so pip install / npm install / npx downloads will NOT work at test time.
+# Everything is installed at build time: containers run with --network=none by
+# default, so pip install / npm install / npx downloads do not work during a run.
 #
-# Build:  docker build -t harness-runner:latest docker/
-# Use:    set HARNESS_DOCKER_IMAGE=harness-runner:latest (done in .mcp.json)
+# Build:  podman build -t harness-runner:latest -f container/Containerfile container/
+# The tool runs it rootless with --userns=keep-id, so the user inside the container
+# is your own UID with HOME=/tmp; everything below is world-readable for that reason.
 
-FROM python:3.12-slim-bookworm
+FROM docker.io/library/python:3.12-slim-bookworm
 
 ARG NODE_MAJOR=22
 # Keep the Python and Node Playwright versions equal so both use the same Chromium build.
@@ -43,12 +44,12 @@ RUN pip install \
 RUN npm install -g "@playwright/test@${PLAYWRIGHT_VERSION}" \
  && npm cache clean --force
 
-# Stable path to the browser for tools that look for CHROME_BIN (Karma, Puppeteer, Selenium).
+# Stable path to the browser for tools that look for CHROME_BIN.
 RUN ln -s "$(find /ms-playwright -path '*chrome-linux/chrome' -type f | head -n 1)" /usr/local/bin/chromium \
  && chmod -R a+rX /ms-playwright "$(npm root -g)" \
  && chromium --headless=new --no-sandbox --disable-gpu --dump-dom about:blank > /dev/null
-ENV CHROME_BIN=/usr/local/bin/chromium
+ENV CHROME_BIN=/usr/local/bin/chromium \
+    HOME=/tmp
 
-# Containers run as 65534:65534 with HOME=/tmp and a read-only root (see runtime/workspace.py).
-WORKDIR /workspace
+WORKDIR /work
 CMD ["/bin/sh"]

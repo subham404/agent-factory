@@ -5,8 +5,14 @@
       "command": "py",
       "args": ["mcp_server.py"],
       "env": {
-        "HARNESS_DOCKER_IMAGE": "harness-runner:latest"
+        "HARNESS_PODMAN_IMAGE": "harness-runner:latest",
+        "HARNESS_PODMAN_NETWORK": "none"
       }
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["@playwright/mcp@latest"]
     }
   }
 }

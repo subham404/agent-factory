@@ -3,6 +3,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Runtime log written by the Copilot hook guard
-runs/*
+# Factory runs (each run is a folder under workspace/runs/)
 workspace/

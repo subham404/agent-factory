@@ -1,6 +1,6 @@
 ---
 name: frontend-basics
-description: Conventions for small browser front ends built and tested in the offline harness sandbox (plain HTML, CSS and JavaScript, headless Chromium tests).
+description: Conventions for small browser front ends built and tested in the offline Podman sandbox (plain HTML, CSS and JavaScript, headless Chromium tests).
 ---
 
 ## Constraints of this sandbox
@@ -40,7 +40,7 @@ description: Conventions for small browser front ends built and tested in the of
 - Respect `prefers-reduced-motion` and `prefers-color-scheme` when adding motion or themes.
 - Text contrast at least 4.5:1.
 
-## Testing (tester)
+## Testing (developer and tester)
 
 - Unit-test `logic.js` with Node's built-in runner (no install needed): `node --test tests/`. Name files `tests/*.test.mjs` and import from `../src/logic.js`.
 - Browser tests with Playwright, headless Chromium. Start a local server in the same command, for example:

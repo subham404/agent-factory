@@ -4,12 +4,22 @@
       "type": "stdio",
       "command": "python",
       "args": [
-        "/ABSOLUTE/PATH/TO/copilot-harness/mcp_server.py"
+        "/ABSOLUTE/PATH/TO/agent-factory/mcp_server.py"
       ],
       "env": {
-        "HARNESS_WORKSPACE": "/ABSOLUTE/PATH/TO/copilot-harness/workspace",
-        "HARNESS_DOCKER_IMAGE": "harness-runner:latest"
+        "HARNESS_WORKSPACE": "/ABSOLUTE/PATH/TO/agent-factory/workspace",
+        "HARNESS_PODMAN_BIN": "podman",
+        "HARNESS_PODMAN_IMAGE": "harness-runner:latest",
+        "HARNESS_PODMAN_NETWORK": "none",
+        "HARNESS_PODMAN_MEMORY": "2g",
+        "HARNESS_PODMAN_PIDS": "512",
+        "HARNESS_PODMAN_SHM": "1g"
       }
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["@playwright/mcp@latest"]
     }
   }
 }
