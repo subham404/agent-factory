@@ -1,0 +1,213 @@
+"""Tests for the PreToolUse guard (runtime/guard.py and .github/hooks/harness_guard.py)."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from runtime import guard, sandbox
+
+RUN = "003-todo-cli"
+OTHER = "004-other-app"
+HOOK = Path(__file__).resolve().parents[1] / ".github" / "hooks" / "harness_guard.py"
+
+
+def write_state(runs: Path, run_id: str, active: str | None) -> None:
+    f = runs / run_id / ".factory" / "state.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    snaps = [{"seq": 1, "change": "run start", "active_agent": None},
+             {"seq": 2, "change": "attempt", "active_agent": active}]
+    f.write_text(json.dumps(snaps), encoding="utf-8")
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch):
+    """A repo-like root with skills/ and workspace/runs/{RUN,OTHER}; cwd = that root."""
+    root = tmp_path / "repo"
+    (root / "skills" / "python-cli-basics").mkdir(parents=True)
+    (root / "skills" / "python-cli-basics" / "SKILL.md").write_text("x", encoding="utf-8")
+    runs = root / "workspace" / "runs"
+    for rid in (RUN, OTHER):
+        (runs / rid / "src").mkdir(parents=True)
+        write_state(runs, rid, None)
+    monkeypatch.setattr(sandbox, "ROOT", root)
+    monkeypatch.setattr(sandbox, "RUNS", runs)
+    monkeypatch.chdir(root)
+    return runs
+
+
+def call(tool: str, hook_agent: str, cwd: Path, payload_agent: str | None = None, **args):
+    payload = {"tool_name": tool, "tool_input": args, "cwd": str(cwd)}
+    if payload_agent:
+        payload["agent_name"] = payload_agent
+    allowed, reason, record = guard.decide(payload, hook_agent)
+    return allowed, reason, record
+
+
+def p(rid: str, rel: str) -> str:
+    return f"workspace/runs/{rid}/{rel}"
+
+
+# ------------------------------------------------------------------ workers
+def test_worker_without_delegation_refused(ws):
+    ok, reason, _ = call("read_file", "developer", ws.parent.parent, filePath=p(RUN, "src/a.py"))
+    assert not ok and "no active delegation" in reason
+
+
+def test_worker_reads_only_its_run_and_skills(ws):
+    write_state(ws, RUN, "developer")
+    root = ws.parent.parent
+    assert call("read_file", "developer", root, filePath=p(RUN, "docs/spec.md"))[0]
+    assert call("read_file", "developer", root, filePath="skills/python-cli-basics/SKILL.md")[0]
+    assert not call("read_file", "developer", root, filePath=p(OTHER, "src/a.py"))[0]
+    assert not call("read_file", "developer", root, filePath="runtime/guard.py")[0]
+    assert not call("read_file", "developer", root,
+                    filePath=p(RUN, "../" + OTHER + "/src/a.py"))[0]
+
+
+@pytest.mark.parametrize("agent,rel,allowed", [
+    ("ba", "docs/spec.md", True),
+    ("ba", "docs/design.md", False),
+    ("ba", "src/app.py", False),
+    ("architect", "docs/design.md", True),
+    ("developer", "src/app.py", True),
+    ("developer", "tests/test_app.py", True),
+    ("developer", "tests/acceptance/test_ac1.py", False),
+    ("developer", ".factory/state.json", False),
+    ("tester", "tests/acceptance/test_ac1.py", True),
+    ("tester", "tests/test_app.py", False),
+    ("tester", "src/app.py", False),
+    ("reviewer", "src/app.py", False),
+])
+def test_write_policy(ws, agent, rel, allowed):
+    write_state(ws, RUN, agent)
+    ok, reason, _ = call("create_file", agent, ws.parent.parent, filePath=p(RUN, rel), content="x")
+    assert ok is allowed, reason
+
+
+def test_worker_cannot_write_skills_or_other_run(ws):
+    write_state(ws, RUN, "developer")
+    root = ws.parent.parent
+    assert not call("create_file", "developer", root, filePath="skills/x/SKILL.md")[0]
+    assert not call("create_file", "developer", root, filePath=p(OTHER, "src/a.py"))[0]
+
+
+def test_mkdir_policy(ws):
+    write_state(ws, RUN, "tester")
+    root = ws.parent.parent
+    assert call("create_directory", "tester", root, dirPath=p(RUN, "tests"))[0]
+    assert call("create_directory", "tester", root, dirPath=p(RUN, "tests/acceptance"))[0]
+    assert not call("create_directory", "tester", root, dirPath=p(RUN, "src"))[0]
+
+
+def test_search_scoping(ws):
+    write_state(ws, RUN, "reviewer")
+    root = ws.parent.parent
+    assert call("file_search", "reviewer", root, query=p(RUN, "src/**/*.py"))[0]
+    assert not call("file_search", "reviewer", root, query="**/*.py")[0]
+    assert not call("file_search", "reviewer", root, query=p(OTHER, "**"))[0]
+    assert call("grep_search", "reviewer", root, query="def ", includePattern=p(RUN, "**"))[0]
+    assert not call("grep_search", "reviewer", root, query="def ")[0]
+
+
+# ------------------------------------------------------------- orchestrator
+def test_orchestrator_paths(ws):
+    root = ws.parent.parent
+    assert call("list_dir", "orchestrator", root, path="workspace/runs")[0]
+    assert call("read_file", "orchestrator", root, filePath=p(OTHER, "docs/spec.md"))[0]
+    assert call("create_file", "orchestrator", root, filePath=p(RUN, ".factory/state.json"))[0]
+    assert call("create_file", "orchestrator", root, filePath=p(RUN, ".factory/reports/01-ba.md"))[0]
+    assert call("create_directory", "orchestrator", root, dirPath="workspace/runs/005-new-run")[0]
+    assert call("create_directory", "orchestrator", root, dirPath="workspace/runs/005-new-run/.factory/context")[0]
+    for bad in [p(RUN, ".factory/commands.log"), p(RUN, ".factory/guard_log.jsonl"),
+                p(RUN, "docs/spec.md"), p(RUN, "src/app.py"), "README.md",
+                "workspace/runs/not-a-run/.factory/state.json"]:
+        assert not call("create_file", "orchestrator", root, filePath=bad)[0], bad
+    assert not call("read_file", "orchestrator", root, filePath="mcp_server.py")[0]
+
+
+def test_orchestrator_hook_while_worker_active(ws):
+    write_state(ws, RUN, "developer")
+    root = ws.parent.parent
+    ok, _, record = call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))
+    assert ok and record["agent"] == "developer" and record["run_id"] == RUN
+    assert not call("create_file", "orchestrator", root, filePath=p(RUN, ".factory/reports/02-developer.md"))[0]
+    assert not call("read_file", "orchestrator", root, filePath=p(OTHER, "src/a.py"))[0]
+    # exception: the orchestrator clearing active_agent after runSubagent returns
+    assert call("replace_string_in_file", "orchestrator", root, filePath=p(RUN, ".factory/state.json"))[0]
+
+
+def test_orchestrator_hook_with_two_active_workers(ws):
+    write_state(ws, RUN, "developer")
+    write_state(ws, OTHER, "tester")
+    root = ws.parent.parent
+    assert not call("create_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))[0]
+    assert call("read_file", "orchestrator", root, filePath=p(RUN, "src/a.py"))[0]
+
+
+def test_payload_agent_wins(ws):
+    write_state(ws, RUN, "developer")
+    ok, _, record = call("create_file", "orchestrator", ws.parent.parent,
+                         payload_agent="developer", filePath=p(RUN, "src/a.py"))
+    assert ok and record["agent"] == "developer"
+
+
+def test_same_worker_active_in_two_runs_refused(ws):
+    write_state(ws, RUN, "developer")
+    write_state(ws, OTHER, "developer")
+    ok, reason, _ = call("create_file", "developer", ws.parent.parent, filePath=p(RUN, "src/a.py"))
+    assert not ok and "several runs" in reason
+
+
+# -------------------------------------------------------------------- tools
+def test_tool_classes(ws):
+    write_state(ws, RUN, "tester")
+    root = ws.parent.parent
+    assert not call("run_in_terminal", "tester", root, command="ls")[0]
+    assert call("mcp_harness_run_command", "tester", root, run_id=RUN, command=["ls"])[0]
+    assert call("run_command", "tester", root, run_id=RUN, command=["ls"])[0]
+    assert call("mcp_playwright_browser_navigate", "tester", root, url="file:///x")[0]
+    assert call("runSubagent", "orchestrator", root, prompt="x")[0]
+    assert not call("fetch_webpage", "tester", root, urls=["https://example.com"])[0]
+    write_state(ws, RUN, "developer")
+    assert not call("mcp_playwright_browser_navigate", "developer", root, url="file:///x")[0]
+
+
+def test_bad_hook_agent(ws):
+    ok, reason, _ = call("read_file", "hacker", ws.parent.parent, filePath="x")
+    assert not ok and "misconfigured" in reason
+
+
+def test_decisions_logged_in_run(ws):
+    write_state(ws, RUN, "developer")
+    root = ws.parent.parent
+    for args in ({"filePath": p(RUN, "src/a.py")}, {"filePath": p(RUN, "docs/spec.md")}):
+        _, _, record = guard.decide({"tool_name": "create_file", "tool_input": args,
+                                     "cwd": str(root)}, "developer")
+        guard.log_decision(record)
+    lines = (ws / RUN / ".factory" / "guard_log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["decision"] for line in lines] == ["allow", "deny"]
+
+
+# ---------------------------------------------------------------- hook script
+def run_hook(ws: Path, agent: str, payload: dict) -> subprocess.CompletedProcess:
+    env = dict(os.environ, HARNESS_WORKSPACE=str(ws.parent))
+    return subprocess.run([sys.executable, str(HOOK), "--agent", agent],
+                          input=json.dumps(payload), capture_output=True, text=True, env=env)
+
+
+def test_hook_script_allow_and_deny(ws):
+    write_state(ws, RUN, "ba")
+    root = ws.parent.parent
+    ok = run_hook(ws, "ba", {"tool_name": "create_file", "cwd": str(root),
+                             "tool_input": {"filePath": p(RUN, "docs/spec.md")}})
+    assert ok.returncode == 0 and json.loads(ok.stdout) == {}
+    bad = run_hook(ws, "ba", {"tool_name": "create_file", "cwd": str(root),
+                              "tool_input": {"filePath": p(RUN, "src/app.py")}})
+    assert bad.returncode == 2
+    assert json.loads(bad.stdout)["permissionDecision"] == "deny"
+    assert (ws / RUN / ".factory" / "guard_log.jsonl").is_file()

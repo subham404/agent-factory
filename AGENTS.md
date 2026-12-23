@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo turns GitHub Copilot Chat into an agent factory. Copilot is the model. The orchestrator agent creates and manages each run as a folder, `workspace/runs/<run-id>/`, with Copilot's built-in file tools. The only code is one MCP tool, `harness/run_command` (`mcp_server.py`, `runtime/sandbox.py`), which runs commands in a rootless Podman container.
+This repo turns GitHub Copilot Chat into an agent factory. Copilot is the model. The orchestrator agent creates and manages each run as a folder, `workspace/runs/<run-id>/`, with Copilot's built-in file tools. The only code is one MCP tool, `harness/run_command` (`mcp_server.py`, `runtime/sandbox.py`), which runs commands in a rootless Podman container, and a PreToolUse guard hook (`.github/hooks/harness_guard.py` -> `runtime/guard.py`) declared in each factory agent's frontmatter, which keeps their file tools inside their run and write paths and logs to `.factory/guard_log.jsonl`.
 
 ## When these rules apply
 
