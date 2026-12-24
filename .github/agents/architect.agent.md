@@ -1,7 +1,7 @@
 ---
 name: architect
 description: Architect. Turns docs/spec.md into modules, interfaces, data and a test plan in docs/design.md.
-tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, read, edit, search]
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory']
 hooks:
   PreToolUse:
     - type: command

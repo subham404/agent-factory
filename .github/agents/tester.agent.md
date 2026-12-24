@@ -1,7 +1,7 @@
 ---
 name: tester
 description: Tester. Checks every AC-n row of docs/spec.md by running it, adds acceptance checks under tests/acceptance/, and returns passed or failed.
-tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, harness/run_command, read, edit, search, 'harness/*']
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'harness/run_command']
 hooks:
   PreToolUse:
     - type: command

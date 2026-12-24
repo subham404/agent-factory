@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 description: Creates and manages each factory run as a folder under workspace/runs/, delegates to ba, architect, developer, tester and reviewer, and decides the gate. Never writes specs, code, reviews or tests.
-tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, runSubagent, read, edit, search, agent]
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'runSubagent']
 agents: ['ba', 'architect', 'developer', 'tester', 'reviewer']
 hooks:
   PreToolUse:

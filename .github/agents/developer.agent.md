@@ -1,7 +1,7 @@
 ---
 name: developer
 description: Developer. Writes tests from the acceptance table first, then the smallest code in src/ that passes them, and runs them in the Podman container.
-tools: [read/readFile, search/listDirectory, search/fileSearch, search/textSearch, edit/editFiles, edit/createFile, edit/createDirectory, harness/run_command, read, edit, search, 'harness/*']
+tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'harness/run_command']
 hooks:
   PreToolUse:
     - type: command
