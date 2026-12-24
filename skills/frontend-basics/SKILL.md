@@ -3,6 +3,11 @@ name: frontend-basics
 description: Conventions for small browser front ends built and tested in the offline Podman sandbox (plain HTML, CSS and JavaScript, headless Chromium tests).
 ---
 
+## Scope: browser only, no backend
+
+- A browser app is static files in `src/`, served in tests by `python -m http.server`. Do not add a server, API, Node backend or `skills/backend-basics` conventions unless the goal explicitly needs one (an API, data shared between users or devices, server-side secrets) or asks for a backend.
+- Keep data in the page; if it must survive a reload, use `localStorage`.
+
 ## Constraints of this sandbox
 
 - No network at build or test time: no npm install, no CDN links, no web fonts, no external APIs. Use only what the browser and the sandbox image provide.
@@ -42,7 +47,7 @@ description: Conventions for small browser front ends built and tested in the of
 
 ## Testing (developer and tester)
 
-- Unit-test `logic.js` with Node's built-in runner (no install needed): `node --test tests/`. Name files `tests/*.test.mjs` and import from `../src/logic.js`.
+- Unit-test `logic.js` with Node's built-in runner (no install needed). Name files `tests/*.test.mjs` and import from `../src/logic.js`. Run them with `harness/run_command` as `["node", "--test", "tests/**/*.test.mjs"]` (Node 22 reads each argument as a file pattern; `node --test tests/` fails with "Cannot find module").
 - Browser tests with Playwright, headless Chromium. Start a local server in the same command, for example:
   `python -m http.server 8000 -d src >/dev/null 2>&1 & sleep 1; npx playwright test tests/ --project=chromium`
   or with pytest-playwright: `... & sleep 1; python -m pytest -q tests/ --browser chromium`.

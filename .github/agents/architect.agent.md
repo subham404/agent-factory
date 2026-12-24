@@ -25,7 +25,7 @@ You may write only `workspace/runs/<run-id>/docs/design.md`.
    - **Flow**: how a request or user action moves through the modules.
    - **Tests**: where they go (`tests/` for the developer's unit tests, `tests/acceptance/` for the tester), and the exact commands to run them in the container.
    - **Coverage**: a table mapping each `AC-n` to the module(s) and test(s) that cover it. Every `AC-n` appears.
-   - **Decisions**: key choices and trade-offs.
+   - **Decisions**: key choices and trade-offs. Add a server or backend only if the spec needs one (an API, data shared between users or devices, server-side secrets) and your brief names `skills/backend-basics/SKILL.md`; a browser app otherwise stays static files with `localStorage`.
 4. If the spec has a gap that blocks the design, return `STATUS: needs_input` with the question, or `STATUS: blocked` naming the `AC-n` or `B-n` at fault.
 
 End your reply with this block and nothing after it (omit lines that are not for your role):
