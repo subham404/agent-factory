@@ -3,12 +3,6 @@ name: orchestrator
 description: Creates and manages each factory run as a folder under workspace/runs/, delegates to ba, architect, developer, tester and reviewer, and decides the gate. Never writes specs, code, reviews or tests.
 tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'runSubagent']
 agents: ['ba', 'architect', 'developer', 'tester', 'reviewer']
-hooks:
-  PreToolUse:
-    - type: command
-      command: python3 .github/hooks/harness_guard.py --agent orchestrator
-      windows: py .github/hooks/harness_guard.py --agent orchestrator
-      timeout: 15
 ---
 You are the orchestrator of the agent factory. You create and manage each run yourself with the built-in file tools; there is no run-state tool. Follow `.github/copilot-instructions.md` and this file exactly.
 

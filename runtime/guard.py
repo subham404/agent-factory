@@ -23,7 +23,8 @@ after it returns). A worker's calls belong to the run where it is the active age
 with no such run, it has no delegation and is refused.
 
 Which agent is calling: the agent named in the hook payload (agent_type, agentName, ...)
-if it is a factory agent, else the --agent of the agent-scoped hook that fired. When the
+if it is a factory agent, else the agent the hook script passes in: the chat session's
+current agent (runtime/sessions.py), or --agent in tests. When the
 orchestrator's hook fires, a call is treated as a worker's if it touches a run where that
 worker is the active agent (Copilot may run the parent's hooks for a
 subagent's calls); calls into other runs stay the orchestrator's, so a stale active_agent
@@ -31,8 +32,8 @@ in an old run never blocks a new one. The one exception: a write to the worker's
 .factory/state.json is allowed, so the orchestrator can clear active_agent when the
 worker returns.
 
-The hook is declared only in the frontmatter of the six agents in .github/agents/, so
-default chat and other agents never run it.
+The hook is declared once in .github/hooks/hooks.json and runs for every chat; the hook
+script refuses any agent that is not one of the six before this module is called.
 """
 from __future__ import annotations
 
@@ -487,14 +488,14 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
 
 
 def decide(payload: dict, hook_agent: str) -> tuple[bool, str, dict]:
-    """(allowed, reason, log record) for a tool call of the factory agent whose
-    agent-scoped hook fired (`hook_agent`, from --agent)."""
+    """(allowed, reason, log record) for a tool call of the factory agent `hook_agent`
+    (the chat session's current agent, or --agent in tests)."""
     tool, args, cwd, payload_agent = parse_payload(payload)
     hook_agent = (hook_agent or "").strip().lower()
     record = {"ts": now(), "agent": hook_agent, "hook_agent": hook_agent, "run_id": None,
               "tool": tool, "decision": "deny", "reason": "", "args_keys": sorted(args)}
     if hook_agent not in AGENTS:
-        record["reason"] = (f"hook misconfigured: --agent must be one of {sorted(AGENTS)}, "
+        record["reason"] = (f"not a factory agent: the agent must be one of {sorted(AGENTS)}, "
                             f"got {hook_agent!r}")
         return False, record["reason"], record
     try:

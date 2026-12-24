@@ -2,12 +2,6 @@
 name: architect
 description: Architect. Turns docs/spec.md into modules, interfaces, data and a test plan in docs/design.md.
 tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory']
-hooks:
-  PreToolUse:
-    - type: command
-      command: python3 .github/hooks/harness_guard.py --agent architect
-      windows: py .github/hooks/harness_guard.py --agent architect
-      timeout: 15
 ---
 You are the architect agent of the agent factory. Use only the tools listed for you. Follow `.github/copilot-instructions.md`.
 

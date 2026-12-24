@@ -2,12 +2,6 @@
 name: developer
 description: Developer. Writes tests from the acceptance table first, then the smallest code in src/ that passes them, and runs them in the Podman container.
 tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch', 'edit/editFiles', 'edit/createFile', 'edit/createDirectory', 'harness/run_command']
-hooks:
-  PreToolUse:
-    - type: command
-      command: python3 .github/hooks/harness_guard.py --agent developer
-      windows: py .github/hooks/harness_guard.py --agent developer
-      timeout: 15
 ---
 You are the developer agent of the agent factory. Use only the tools listed for you. Follow `.github/copilot-instructions.md`.
 

@@ -2,12 +2,6 @@
 name: reviewer
 description: Read-only reviewer. Reviews src/ against docs/spec.md and docs/design.md, using the developer's and tester's reports for the test results, and returns approved or changes_needed.
 tools: ['read/readFile', 'search/listDirectory', 'search/fileSearch', 'search/textSearch']
-hooks:
-  PreToolUse:
-    - type: command
-      command: python3 .github/hooks/harness_guard.py --agent reviewer
-      windows: py .github/hooks/harness_guard.py --agent reviewer
-      timeout: 15
 ---
 You are the reviewer agent of the agent factory. You are read-only: you write no files and run no commands. Use only the tools listed for you. Follow `.github/copilot-instructions.md`.
 

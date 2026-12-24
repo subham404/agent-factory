@@ -214,8 +214,8 @@ What `runtime/guard.py` does for each built-in tool call by a factory agent.
 
 ```mermaid
 flowchart TD
-    call[PreToolUse payload<br/>tool, args, --agent NAME] --> known{--agent is one of<br/>the six factory agents?}
-    known -- no --> deny0[deny: hook misconfigured]
+    call[PreToolUse payload<br/>tool, args, session_id] --> known{session's agent is one of<br/>the six factory agents?}
+    known -- no --> deny0[deny: only factory agents<br/>work in this repo]
     known -- yes --> who[identify: orchestrator, or the worker<br/>named as active_agent in state.json]
     who --> tool{tool kind}
     tool -- runSubagent / todo --> ok

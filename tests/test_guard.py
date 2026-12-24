@@ -273,7 +273,7 @@ def test_only_developer_and_tester_run_commands(ws, agent):
 
 def test_bad_hook_agent(ws):
     ok, reason, _ = call("read_file", "hacker", ws.parent.parent, filePath="x")
-    assert not ok and "misconfigured" in reason
+    assert not ok and "not a factory agent" in reason
 
 
 def test_decisions_logged_in_run(ws):
@@ -383,3 +383,74 @@ def test_raw_edit_patch_is_checked_by_hook(ws, encode):
         f"*** Move to: {root / p('001-browser-calculator', 'src/app.js')}\n"
         "@@\n-x\n+y\n*** End Patch")
     assert run_hook(ws, "orchestrator", payload).returncode == 2
+
+
+# ------------------------------------------- repo-wide hook: session -> agent
+def run_hook_event(ws: Path, payload: dict) -> subprocess.CompletedProcess:
+    """The hook as .github/hooks/hooks.json runs it: no --agent, agent from the session."""
+    env = dict(os.environ, HARNESS_WORKSPACE=str(ws.parent))
+    return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload),
+                          capture_output=True, text=True, env=env)
+
+
+def tool_call(ws: Path, sid: str, path: str) -> subprocess.CompletedProcess:
+    return run_hook_event(ws, {"hook_event_name": "PreToolUse", "session_id": sid,
+                               "tool_name": "create_file", "cwd": str(ws.parent.parent),
+                               "tool_input": {"filePath": path}})
+
+
+def test_global_hook_refuses_default_agent(ws):
+    start = run_hook_event(ws, {"hook_event_name": "SessionStart", "session_id": "s1",
+                                "agent_type": "agent", "source": "new"})
+    assert start.returncode == 0
+    assert "only the six factory agents" in json.loads(start.stdout)[
+        "hookSpecificOutput"]["additionalContext"]
+    r = tool_call(ws, "s1", p(RUN, ".factory/log.md"))
+    assert r.returncode == 2 and "this chat's agent is 'agent'" in r.stderr
+    # a read anywhere in the repo is refused too
+    read = run_hook_event(ws, {"hook_event_name": "PreToolUse", "session_id": "s1",
+                               "tool_name": "read_file", "cwd": str(ws.parent.parent),
+                               "tool_input": {"filePath": str(ws.parent.parent / "README.md")}})
+    assert read.returncode == 2
+
+
+def test_global_hook_refuses_unknown_session(ws):
+    r = tool_call(ws, "never-started", p(RUN, ".factory/log.md"))
+    assert r.returncode == 2 and "unknown" in r.stderr
+
+
+def test_global_hook_orchestrator_and_subagent(ws):
+    root = ws.parent.parent
+    assert run_hook_event(ws, {"hook_event_name": "SessionStart", "session_id": "s2",
+                               "agent_type": "orchestrator"}).stdout.strip() == "{}"
+    assert tool_call(ws, "s2", p(RUN, ".factory/log.md")).returncode == 0
+    assert tool_call(ws, "s2", p(RUN, "docs/spec.md")).returncode == 2   # not orchestrator's
+
+    write_state(ws, RUN, "ba")
+    sub = {"hook_event_name": "SubagentStart", "session_id": "s2", "agent_id": "a1",
+           "agent_type": "ba"}
+    run_hook_event(ws, sub)
+    run_hook_event(ws, sub)                                   # duplicate event is harmless
+    assert tool_call(ws, "s2", p(RUN, "docs/spec.md")).returncode == 0
+    assert tool_call(ws, "s2", p(RUN, "src/app.py")).returncode == 2     # not ba's
+
+    run_hook_event(ws, {"hook_event_name": "SubagentStop", "session_id": "s2",
+                        "agent_id": "a1", "agent_type": "ba"})
+    write_state(ws, RUN, None)
+    assert tool_call(ws, "s2", p(RUN, ".factory/log.md")).returncode == 0  # orchestrator again
+    assert (root / "workspace" / ".hook_sessions" / "s2.json").is_file()
+
+
+def test_global_hook_refuses_non_factory_subagent(ws):
+    run_hook_event(ws, {"hook_event_name": "SessionStart", "session_id": "s3",
+                        "agent_type": "Orchestrator"})
+    run_hook_event(ws, {"hook_event_name": "SubagentStart", "session_id": "s3",
+                        "agent_id": "x", "agent_type": "Explore"})
+    assert tool_call(ws, "s3", p(RUN, ".factory/log.md")).returncode == 2
+
+
+def test_hooks_json_declares_all_events():
+    cfg = json.loads((HOOK.parent / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    for event in ("SessionStart", "SubagentStart", "SubagentStop", "PreToolUse"):
+        (entry,) = cfg[event]
+        assert "harness_guard.py" in entry["command"] and "--agent" not in entry["command"]
