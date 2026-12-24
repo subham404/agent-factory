@@ -16,10 +16,11 @@ of their tool calls, this module decides whether the call stays inside the rules
   browser tools on the host (Playwright MCP) are refused for every agent, since browser
   tests run in the container; any other unknown tool is refused.
 
-Which run and which worker: every run's .factory/state.json is an array of snapshots
-kept by the orchestrator. The last snapshot's "active_agent" names the worker the
-orchestrator has delegated to (set just before runSubagent, cleared to null right
-after it returns). A worker's calls belong to the run where it is the active agent;
+Which run and which worker: every run's .factory/state.json is one JSON object kept by
+the orchestrator. Its agent_invocations entry with status "running" (in the older
+array-of-snapshots format: the last snapshot's "active_agent") names the worker the
+orchestrator has delegated to (opened just before runSubagent, closed right after it
+returns). A worker's calls belong to the run where it is the active agent;
 with no such run, it has no delegation and is refused.
 
 Which agent is calling: the agent named in the hook payload (agent_type, agentName, ...)
@@ -94,6 +95,7 @@ MKDIR_TOOLS = {"createdirectory"}
 TERMINAL_TOOLS = {"runinterminal", "bash", "powershell", "shell", "getterminaloutput",
                   "terminallastcommand", "terminalselection", "runtask", "createandruntask",
                   "runcommands", "execute"}
+NOW_TOOL = "now"              # harness/now
 COMMAND_TOOL = "runcommand"   # harness/run_command; note: "runcommands" is the terminal
 COMMAND_AGENTS = ("developer", "tester")   # the only agents that run commands
 PASS_TOOLS = {"runsubagent", "task", "agent", "managetodolist", "todowrite", "think"}
@@ -125,14 +127,30 @@ def skills_dir() -> Path:
 
 # --------------------------------------------------------------- run state
 def last_snapshot(run_id: str) -> dict | None:
-    """The current state of a run (last element of state.json), or None if unreadable."""
+    """The current state of a run, or None if unreadable: the state.json object, or the
+    last element of the older array-of-snapshots format."""
     try:
         data = json.loads((runs_dir() / run_id / STATE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if isinstance(data, dict):
+        return data
     if isinstance(data, list) and data and isinstance(data[-1], dict):
         return data[-1]
     return None
+
+
+def active_agent(state: dict | None) -> str | None:
+    """The worker delegated to and not yet returned: the latest agent_invocations entry
+    with status "running" (older format: the snapshot's active_agent)."""
+    if not state:
+        return None
+    invocations = state.get("agent_invocations")
+    if isinstance(invocations, list):
+        running = [inv.get("agent") for inv in invocations
+                   if isinstance(inv, dict) and inv.get("status") == "running"]
+        return running[-1] if running else None
+    return state.get("active_agent")
 
 
 def active_runs() -> list[tuple[str, str]]:
@@ -143,8 +161,7 @@ def active_runs() -> list[tuple[str, str]]:
     out = []
     for d in sorted(root.iterdir()):
         if d.is_dir() and sandbox.RUN_ID_RE.fullmatch(d.name):
-            snap = last_snapshot(d.name)
-            agent = snap.get("active_agent") if snap else None
+            agent = active_agent(last_snapshot(d.name))
             if agent in WORKERS:
                 out.append((d.name, agent))
     return out
@@ -426,6 +443,8 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
     low = tool.lower()
     if k in PASS_TOOLS:
         return
+    if k == NOW_TOOL or ("harness" in low and k.endswith("harness" + NOW_TOOL)):
+        return   # harness/now: the current UTC time, for state.json timestamps
     if "harness" in low or k == COMMAND_TOOL:
         if agent in COMMAND_AGENTS:
             return
@@ -440,7 +459,8 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
                      "use harness/run_command (runs in Podman inside the run folder)")
     if agent != "orchestrator" and not rid:
         raise Denied(f"{agent} has no active delegation: no run's .factory/state.json "
-                     f"names it as active_agent. Stop and return STATUS: blocked.")
+                     f"has a running agent_invocations entry for it. Stop and return "
+                     f"STATUS: blocked.")
 
     if k in READ_TOOLS or k in LIST_TOOLS:
         paths = _paths(args, k)

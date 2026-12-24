@@ -31,6 +31,7 @@ End your reply with this block and nothing after it (omit lines that are not for
 STATUS: done | needs_input | blocked
 VERDICT: approved | changes_needed      (reviewer only)
 RESULT: passed | failed                 (tester only)
+SUMMARY: <one or two sentences, in plain words: what you did or found, and for the developer and tester the commands run and their outcome>
 FILES: <comma-separated paths written, or none>
 COMMANDS: <commands run with exit codes, or none>
 FINDINGS:
