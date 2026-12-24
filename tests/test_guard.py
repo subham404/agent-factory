@@ -390,12 +390,11 @@ def write_state_object(runs: Path, run_id: str, running: str | None,
                        closed: tuple[str, ...] = ("ba",)) -> None:
     """state.json in the object format; `running` is the worker with an open invocation."""
     invs = [{"id": f"{a}-0000000{i}", "agent": a, "attempt": 1, "status": "done",
-             "goal_version": 1, "log_count": i + 1, "ts": None, "closed_at": None}
+             "goal_version": 1, "log_count": i + 1}
             for i, a in enumerate(closed)]
     if running:
         invs.append({"id": f"{running}-12345678", "agent": running, "attempt": 1,
-                     "status": "running", "goal_version": 1, "log_count": len(invs) + 1,
-                     "ts": None, "closed_at": None})
+                     "status": "running", "goal_version": 1, "log_count": len(invs) + 1})
     state = {"run_id": run_id, "status": "running", "log": [], "agent_invocations": invs,
              "agent_attempts": {}, "gate": {"decision": None}}
     f = runs / run_id / ".factory" / "state.json"
@@ -423,15 +422,6 @@ def test_object_state_orchestrator_may_close_invocation(ws):
     write_state_object(ws, RUN, "developer")
     ok, _ = run(ws, "orchestrator", "edit_files", {"filePath": p(RUN, ".factory/state.json")})
     assert ok
-
-
-def test_harness_now_allowed_for_everyone(ws):
-    for agent in ("orchestrator", "reviewer"):
-        for name in ("mcp_harness_now", "harness/now"):
-            ok, reason = run(ws, agent, name, {})
-            assert ok, reason
-    ok, _ = run(ws, "orchestrator", "mcp_harness_run_command", {})
-    assert not ok                                  # still no commands for the orchestrator
 
 
 def run(ws: Path, agent: str, tool: str, args: dict) -> tuple[bool, str]:

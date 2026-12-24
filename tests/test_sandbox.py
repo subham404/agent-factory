@@ -188,12 +188,11 @@ def test_windows_path_conversion():
     assert sandbox.podman_path(Path("/Users/me/runs/003-x"), system="Darwin") == str(Path("/Users/me/runs/003-x"))
 
 
-def test_mcp_server_exposes_run_command_and_now():
+def test_mcp_server_exposes_only_run_command():
     import asyncio
     import mcp_server
     tools = asyncio.run(mcp_server.mcp.list_tools())
-    assert sorted(t.name for t in tools) == ["now", "run_command"]
-    assert mcp_server.now()["utc"].endswith("+00:00")
+    assert [t.name for t in tools] == ["run_command"]
     assert "error" in mcp_server.run_command("bad", ["true"])
 
 

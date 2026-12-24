@@ -95,7 +95,6 @@ MKDIR_TOOLS = {"createdirectory"}
 TERMINAL_TOOLS = {"runinterminal", "bash", "powershell", "shell", "getterminaloutput",
                   "terminallastcommand", "terminalselection", "runtask", "createandruntask",
                   "runcommands", "execute"}
-NOW_TOOL = "now"              # harness/now
 COMMAND_TOOL = "runcommand"   # harness/run_command; note: "runcommands" is the terminal
 COMMAND_AGENTS = ("developer", "tester")   # the only agents that run commands
 PASS_TOOLS = {"runsubagent", "task", "agent", "managetodolist", "todowrite", "think"}
@@ -443,8 +442,6 @@ def check(agent: str, rid: str | None, tool: str, args: dict, cwd: Path,
     low = tool.lower()
     if k in PASS_TOOLS:
         return
-    if k == NOW_TOOL or ("harness" in low and k.endswith("harness" + NOW_TOOL)):
-        return   # harness/now: the current UTC time, for state.json timestamps
     if "harness" in low or k == COMMAND_TOOL:
         if agent in COMMAND_AGENTS:
             return
