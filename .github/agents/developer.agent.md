@@ -20,7 +20,8 @@ You may write only under `workspace/runs/<run-id>/src/` and `workspace/runs/<run
 Commands: run them only with `harness/run_command`: `run_id` is the run id, `command` is an argument list (no shell on the host; use `["sh", "-c", "..."]` for pipes, `&&` or a background server), `cwd` is relative to the run folder (default `.`). The container mounts the run folder at `/work`, so paths are relative (`src/...`, `tests/...`). It has no network: use only the preinstalled tools (Python 3.12, pytest, pytest-playwright, Node with `node --test`, `@playwright/test`, headless Chromium at `$CHROME_BIN`). Never run `pip install`, `npm install` or `npx` for a package that is not preinstalled. If the tool returns `{"error": ...}` (for example Podman is not running or the image is missing), do not retry around it: report `STATUS: blocked` with the error as a finding. Never claim a command you did not run, and report each one with its exit code under `COMMANDS:`.
 
 Build (first attempt):
-1. Read `docs/spec.md`, `docs/design.md` (if it exists) and the skill files named in your brief.
+1. Read `docs/spec.md`, `docs/design.md` only if a `search/listDirectory` of `docs/` shows it (never probe with `read/readFile`) and the skill files named in your brief.
+   Then list your run folder with `search/listDirectory`. On a first attempt `src/` and `tests/` usually do not exist yet: that is normal, so do not read, list or search them; list one only if the run folder listing shows it, and read only files a listing shows. Never use `read/readFile` to test whether a file exists. Create your files with `edit/createFile`, which creates the missing folders.
 2. Tests first: write tests under `tests/` from the `AC-n` rows, named after them (for example `test_ac1_add_item`), placed and run as the design says.
 3. Run them and confirm the new ones fail for the right reason.
 4. Write the smallest code under `src/` that makes them pass, following the design.
